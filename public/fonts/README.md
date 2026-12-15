@@ -1,7 +1,2 @@
-Put your licensed Torus font files here (any of):
-
-- Torus-Regular.woff2 / Torus-Regular.otf
-- Torus-SemiBold.woff2 / Torus-SemiBold.otf
-- Torus-Bold.woff2 / Torus-Bold.otf
-
-The site falls back to Outfit until they exist.
+Torus-Regular/SemiBold/Bold.otf come from ppy/osu-web (resources/fonts/torus).
+Torus is a commercial font (Paulo Goode, MyFonts); it is used here under the project owner's licence.

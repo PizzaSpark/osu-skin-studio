@@ -133,10 +133,10 @@
     @apply font-sans;
     }
 }
-/* Torus: drop your licensed files into public/fonts/ (Torus-Regular/SemiBold/Bold .woff2 or .otf). */
-@font-face { font-family: 'Torus'; font-weight: 400; font-display: swap; src: url('/fonts/Torus-Regular.woff2') format('woff2'), url('/fonts/Torus-Regular.otf') format('opentype'); }
-@font-face { font-family: 'Torus'; font-weight: 600; font-display: swap; src: url('/fonts/Torus-SemiBold.woff2') format('woff2'), url('/fonts/Torus-SemiBold.otf') format('opentype'); }
-@font-face { font-family: 'Torus'; font-weight: 700; font-display: swap; src: url('/fonts/Torus-Bold.woff2') format('woff2'), url('/fonts/Torus-Bold.otf') format('opentype'); }
+/* Torus (osu!'s font), served from public/fonts/. */
+@font-face { font-family: 'Torus'; font-weight: 400; font-display: swap; src: url('/fonts/Torus-Regular.otf') format('opentype'); }
+@font-face { font-family: 'Torus'; font-weight: 600; font-display: swap; src: url('/fonts/Torus-SemiBold.otf') format('opentype'); }
+@font-face { font-family: 'Torus'; font-weight: 700; font-display: swap; src: url('/fonts/Torus-Bold.otf') format('opentype'); }
 
 .checker {
   background-color: #2a2430;
