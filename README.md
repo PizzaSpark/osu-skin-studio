@@ -17,7 +17,7 @@ A browser-only editor for osu! (lazer) skins. Nothing is uploaded; skins live in
 ```
 npm install
 npm run dev      # http://localhost:5173
-npm test         # vitest; also runs against skins in D:/APPS/Games/osulazer/exports if present
+npm test         # vitest; set SKIN_TEST_DIR to a folder of .osk files to also test real skins
 npm run build
 ```
 

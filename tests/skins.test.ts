@@ -10,7 +10,7 @@ import { recolour } from '@/lib/image'
 import { demoStd, demoMania } from '@/lib/demo'
 import { toCatch, toMania } from '@/lib/beatmap'
 
-const DIR = 'D:/APPS/Games/osulazer/exports'
+const DIR = process.env.SKIN_TEST_DIR ?? 'D:/APPS/Games/osulazer/exports'
 const files = existsSync(DIR) ? readdirSync(DIR).filter((f) => f.endsWith('.osk')) : []
 const extra = 'exports'
 const local = existsSync(extra) ? readdirSync(extra).filter((f) => f.endsWith('.osk')).map((f) => `${extra}/${f}`) : []
