@@ -8,7 +8,8 @@ import { Toaster } from '@/components/ui/sonner'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Library, ImportButtons, runImport } from '@/components/Library'
+import { Library, ImportButtons, runImport, addBuiltin } from '@/components/Library'
+import { BUILTINS } from '@/lib/argon'
 import { AssetsPanel } from '@/components/AssetsPanel'
 import { SettingsPanel } from '@/components/SettingsPanel'
 import { MixerPanel } from '@/components/MixerPanel'
@@ -219,7 +220,7 @@ export default function App() {
         )}
 
         <footer className="hidden h-7 shrink-0 items-center justify-between border-t bg-sidebar px-4 text-[11px] text-muted-foreground lg:flex">
-          <span>Fan-made tool, not affiliated with ppy or osu!. Your skins never leave this browser.</span>
+          <span>Fan-made tool, not affiliated with ppy or osu!. Your skins never leave this browser. Argon sounds and score font © ppy, CC BY-NC 4.0.</span>
           {busy && (
             <span className="flex items-center gap-1.5 text-foreground">
               <Loader2 className="size-3 animate-spin" /> {busy}
@@ -368,6 +369,14 @@ function Welcome() {
         </div>
         <div className="max-w-xl rounded-3xl border-2 border-dashed border-primary/40 bg-primary/5 p-5 sm:p-8">
           <ImportButtons />
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-sm">
+            <span className="text-muted-foreground">or start from</span>
+            {BUILTINS.map((b) => (
+              <Button key={b.id} size="sm" variant="secondary" onClick={() => addBuiltin(b.id)}>
+                {b.name}
+              </Button>
+            ))}
+          </div>
           <p className="mt-4 text-center text-sm text-muted-foreground"><span className="hidden sm:inline">or drop .osk files, skin folders or loose images anywhere on this page</span><span className="sm:hidden">.osk files, .zip skins or loose images</span></p>
         </div>
         <ol className="grid max-w-2xl gap-3 sm:grid-cols-3">

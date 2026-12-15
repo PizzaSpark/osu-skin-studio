@@ -30,3 +30,13 @@ The UI uses Torus when the font files are present in `public/fonts/` (see the RE
 ## Deploy
 
 Live at https://osuskinstudio.vercel.app (Vercel project `seantidev/osuskinstudio`). Every push to `master` on GitHub deploys to production automatically; other branches get preview URLs.
+
+## osu! default skins
+
+lazer's **argon** and **argon pro** skins are drawn by the game's code, so lazer can't export them.
+"Add skin → osu! argon / argon pro" rebuilds them as a normal skin (`src/lib/argon.ts`): circles, sliders,
+cursor, spinner, judgements and mania notes are drawn with the sizes and colours from lazer's source, and
+the hitsounds and score font come from [ppy/osu-resources](https://github.com/ppy/osu-resources)
+(`src/assets/defaults/`), © ppy Pty Ltd, [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/).
+Catch fruit and some menu screens aren't rebuilt; lazer falls back to its classic look for those.
+

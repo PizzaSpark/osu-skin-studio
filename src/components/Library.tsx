@@ -1,10 +1,11 @@
 import { useRef, useState } from 'react'
-import { Copy, FilePlus2, FolderOpen, MoreHorizontal, Package, Pencil, Plus, Trash2, Upload } from 'lucide-react'
+import { Copy, FilePlus2, FolderOpen, MoreHorizontal, Package, Pencil, Plus, Sparkles, Trash2, Upload } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { BUILTINS, buildArgon, type BuiltinId } from '@/lib/argon'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { filesFromInput } from '@/lib/drop'
@@ -13,6 +14,47 @@ import { ensureSection, setValue } from '@/lib/ini'
 import { importFiles, newBlankSkin, useStore, type DroppedFile } from '@/lib/store'
 import { cn } from '@/lib/utils'
 import { SkinCover } from './Thumb'
+
+/** Add one of osu!'s default skins (rebuilt as files) to the library. */
+export async function addBuiltin(id: BuiltinId) {
+  const st = useStore.getState()
+  const info = BUILTINS.find((b) => b.id === id)!
+  st.setProgress({ title: `Building ${info.name}`, detail: 'Drawing circles, sliders, cursor and mania notes…', value: 0.2 })
+  try {
+    const skin = await buildArgon(id)
+    st.setProgress({ title: 'Done', detail: `${skin.name} ready`, value: 1 })
+    await new Promise((r) => setTimeout(r, 300))
+    st.addSkins([skin])
+    toast.success(`Added “${skin.name}”`, { description: 'A normal skin now: export it, mix from it or recolour it.' })
+  } catch (e) {
+    toast.error(`Couldn't build ${info.name}`, { description: String((e as Error)?.message ?? e) })
+  } finally {
+    st.setProgress(null)
+  }
+}
+
+export function BuiltinMenu({ children }: { children: React.ReactNode }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-72">
+        <DropdownMenuLabel>osu! default skins</DropdownMenuLabel>
+        {BUILTINS.map((b) => (
+          <DropdownMenuItem key={b.id} onSelect={() => addBuiltin(b.id)} className="flex-col items-start gap-0.5">
+            <span className="flex items-center gap-2 font-semibold">
+              <Sparkles className="text-primary" /> {b.name}
+            </span>
+            <span className="text-xs text-muted-foreground">{b.description}</span>
+          </DropdownMenuItem>
+        ))}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={newBlankSkin}>
+          <FilePlus2 /> Blank skin
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
 
 export async function runImport(items: DroppedFile[]) {
   const st = useStore.getState()
@@ -75,9 +117,11 @@ export function Library({ onPick, className }: { onPick?: () => void; className?
     <aside className={cn('flex min-h-0 flex-col border-r bg-sidebar', className)}>
       <div className="flex items-center justify-between px-4 pb-2 pt-4">
         <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Library</h2>
-        <Button size="icon-xs" variant="ghost" onClick={newBlankSkin} title="New blank skin" aria-label="New blank skin">
-          <FilePlus2 />
-        </Button>
+        <BuiltinMenu>
+          <Button size="xs" variant="ghost" className="text-primary" aria-label="Add a default or blank skin">
+            <Plus /> Add skin
+          </Button>
+        </BuiltinMenu>
       </div>
       <div className="px-3 pb-3">
         <ImportButtons compact />
