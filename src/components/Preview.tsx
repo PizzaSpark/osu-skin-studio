@@ -31,7 +31,8 @@ export function Preview({ className = '' }: { className?: string }) {
   const [map, setMap] = useState<Beatmap | null>(null)
   const [muted, setMuted] = useState(false)
   const [scrollMs, setScrollMs] = useState(520)
-  const [progress, setProgress] = useState(0)
+  // The seek bar is written straight to the DOM every frame (no React re-render), so it glides.
+  const barRef = useRef<HTMLDivElement>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const clock = useRef({ t: 0, last: performance.now() })
   const seekTo = useRef<number | null>(null)
@@ -109,7 +110,6 @@ export function Preview({ className = '' }: { className?: string }) {
     const std = newStdState()
     const ctch = newCatchState()
     let raf = 0
-    let lastProgress = 0
     const loop = () => {
       raf = requestAnimationFrame(loop)
       const rect = canvas.getBoundingClientRect()
@@ -147,11 +147,8 @@ export function Preview({ className = '' }: { className?: string }) {
       if (content.std) renderStd(f, content.std, std)
       else if (content.mania) renderMania(f, content.mania, { keys, scrollMs })
       else if (content.catch) renderCatch(f, content.catch, bm.cs, bm.ar, ctch)
-      const p = (t - start) / Math.max(1, end - start)
-      if (Math.abs(p - lastProgress) > 0.005) {
-        lastProgress = p
-        setProgress(p)
-      }
+      const p = Math.max(0, Math.min(1, (t - start) / Math.max(1, end - start)))
+      if (barRef.current) barRef.current.style.transform = `scaleX(${p})`
     }
     raf = requestAnimationFrame(loop)
     return () => cancelAnimationFrame(raf)
@@ -256,7 +253,7 @@ export function Preview({ className = '' }: { className?: string }) {
             seekTo.current = start + ((e.clientX - r.left) / r.width) * (end - start)
           }}
         >
-          <div className="h-full bg-primary" style={{ width: `${Math.max(0, Math.min(1, progress)) * 100}%` }} />
+          <div ref={barRef} className="h-full w-full origin-left bg-primary will-change-transform" style={{ transform: 'scaleX(0)' }} />
         </div>
       </div>
 
