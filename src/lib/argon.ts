@@ -301,7 +301,7 @@ function skinIni(name: string): string {
   )
 }
 
-async function fetchAll(globbed: Record<string, () => Promise<string>>, base: string): Promise<Record<string, Uint8Array>> {
+async function fetchAll(globbed: Record<string, () => Promise<string>>, base: string, tick: () => void): Promise<Record<string, Uint8Array>> {
   const out: Record<string, Uint8Array> = {}
   await Promise.all(
     Object.entries(globbed).map(async ([path, load]) => {
@@ -309,6 +309,7 @@ async function fetchAll(globbed: Record<string, () => Promise<string>>, base: st
       const res = await fetch(await load())
       if (!res.ok) throw new Error(`Couldn't load ${rel}`)
       out[rel.replace(/^img\/|^sounds\//, '')] = new Uint8Array(await res.arrayBuffer())
+      tick()
     }),
   )
   return out
@@ -322,18 +323,22 @@ export const BUILTINS: { id: BuiltinId; name: string; description: string }[] = 
 ]
 
 /** Build the argon (or argon pro) skin as regular files. */
-export async function buildArgon(id: BuiltinId): Promise<Skin> {
+export async function buildArgon(id: BuiltinId, onProgress?: (fraction: number, detail: string) => void): Promise<Skin> {
   try {
     await document.fonts.load('700 52px Torus')
   } catch {
     // falls back to Outfit
   }
   const name = id === 'argon-pro' ? 'osu! argon pro (rebuilt)' : 'osu! argon (rebuilt)'
+  // two drawing steps plus one per downloaded file
+  const total = 2 + Object.keys(argonFiles).length + (id === 'argon-pro' ? Object.keys(proFiles).length : 0)
+  let done = 0
+  const tick = () => onProgress?.(++done / total, done < total ? `Loading sounds and score font (${done} of ${total})…` : 'Putting the skin together…')
   const [osu, mania, shared, pro]: Record<string, Uint8Array>[] = await Promise.all([
-    drawOsu(),
-    drawMania(),
-    fetchAll(argonFiles, '/defaults/argon/'),
-    id === 'argon-pro' ? fetchAll(proFiles, '/defaults/argon-pro/') : Promise.resolve({}),
+    drawOsu().then((r) => (tick(), r)),
+    drawMania().then((r) => (tick(), r)),
+    fetchAll(argonFiles, '/defaults/argon/', tick),
+    id === 'argon-pro' ? fetchAll(proFiles, '/defaults/argon-pro/', tick) : Promise.resolve({}),
   ])
   const files = new Map<string, SkinFile>()
   const put = (path: string, data: Uint8Array) => files.set(path.toLowerCase(), { path, data })

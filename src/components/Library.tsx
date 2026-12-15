@@ -19,9 +19,9 @@ import { SkinCover } from './Thumb'
 export async function addBuiltin(id: BuiltinId) {
   const st = useStore.getState()
   const info = BUILTINS.find((b) => b.id === id)!
-  st.setProgress({ title: `Building ${info.name}`, detail: 'Drawing circles, sliders, cursor and mania notes…', value: 0.2 })
+  st.setProgress({ title: `Building ${info.name}`, detail: 'Drawing circles, sliders, cursor and mania notes…', value: 0.05 })
   try {
-    const skin = await buildArgon(id)
+    const skin = await buildArgon(id, (f, detail) => useStore.getState().setProgress({ title: `Building ${info.name}`, detail, value: 0.05 + f * 0.9 }))
     st.setProgress({ title: 'Done', detail: `${skin.name} ready`, value: 1 })
     await new Promise((r) => setTimeout(r, 300))
     st.addSkins([skin])
