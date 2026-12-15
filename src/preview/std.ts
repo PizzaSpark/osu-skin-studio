@@ -9,7 +9,7 @@ export function preemptOf(ar: number) {
   return ar < 5 ? 1200 + (600 * (5 - ar)) / 5 : 1200 - (750 * (ar - 5)) / 5
 }
 
-interface Geo {
+export interface Geo {
   s: number
   ox: number
   oy: number
@@ -20,7 +20,7 @@ interface Geo {
   k: number
 }
 
-function geometry(W: number, H: number, cs: number): Geo {
+export function geometry(W: number, H: number, cs: number): Geo {
   const s = Math.min(W / 640, H / 480)
   const ox = (W - 512 * s) / 2
   const oy = (H - 384 * s) / 2 + 8 * s
@@ -28,7 +28,7 @@ function geometry(W: number, H: number, cs: number): Geo {
   return { s, ox, oy, r, ck: (r / 64) * s, k: (H / 768) }
 }
 
-const P = (g: Geo, x: number, y: number): Vec => [g.ox + x * g.s, g.oy + y * g.s]
+export const toScreen = (g: Geo, x: number, y: number): Vec => [g.ox + x * g.s, g.oy + y * g.s]
 
 export interface StdState {
   trail: { x: number; y: number; t: number }[]
@@ -74,7 +74,7 @@ function drawCircle(f: Frame, g: Geo, bm: Beatmap, o: HitObject, x: number, y: n
   const col = comboColour(f, bm, o)
   const base = start ? tex.first('sliderstartcircle', 'hitcircle') : tex.get('hitcircle')
   const over = start && tex.exists('sliderstartcircle') ? tex.get('sliderstartcircleoverlay') : tex.get('hitcircleoverlay')
-  const [sx, sy] = P(g, x, y)
+  const [sx, sy] = toScreen(g, x, y)
   if (base) drawTex(ctx, base, tex.tinted(base, col), sx, sy, g.ck * scale, { alpha })
   else {
     ctx.save()
@@ -109,7 +109,7 @@ function drawSliderBody(f: Frame, g: Geo, bm: Beatmap, o: HitObject, alpha: numb
   layer.lineJoin = 'round'
   const path = new Path2D()
   s.points.forEach((p, i) => {
-    const [x, y] = P(g, p[0], p[1])
+    const [x, y] = toScreen(g, p[0], p[1])
     if (i) path.lineTo(x, y)
     else path.moveTo(x, y)
   })
@@ -156,7 +156,7 @@ function drawSlider(f: Frame, g: Geo, bm: Beatmap, o: HitObject, preempt: number
     for (let d = tickDist; d < s.length - 20; d += tickDist) {
       const pr = d / s.length
       if (t > o.time && t > o.time + pr * s.spanDuration && s.repeats === 1) continue
-      const [x, y] = P(g, ...pointAt(s, pr))
+      const [x, y] = toScreen(g, ...pointAt(s, pr))
       if (tick) drawTex(ctx, tick, tick.img, x, y, g.ck, { alpha })
       else {
         ctx.fillStyle = `rgba(255,255,255,${alpha})`
@@ -169,7 +169,7 @@ function drawSlider(f: Frame, g: Geo, bm: Beatmap, o: HitObject, preempt: number
 
   // end circle + reverse arrows
   const endP = pointAt(s, 1)
-  const [ex, ey] = P(g, endP[0], endP[1])
+  const [ex, ey] = toScreen(g, endP[0], endP[1])
   const endTex = tex.get('sliderendcircle')
   if (endTex) drawTex(ctx, endTex, tex.tinted(endTex, comboColour(f, bm, o)), ex, ey, g.ck, { alpha })
   const endOver = tex.get('sliderendcircleoverlay')
@@ -198,7 +198,7 @@ function drawSlider(f: Frame, g: Geo, bm: Beatmap, o: HitObject, preempt: number
     }
     if (showEnd) draw(ex, ey, dirAt(o, 1) + Math.PI)
     if (showStart) {
-      const [sx, sy] = P(g, s.points[0][0], s.points[0][1])
+      const [sx, sy] = toScreen(g, s.points[0][0], s.points[0][1])
       draw(sx, sy, dirAt(o, 0))
     }
   }
@@ -214,7 +214,7 @@ function drawSlider(f: Frame, g: Geo, bm: Beatmap, o: HitObject, preempt: number
   // ball + follow circle
   if (t >= o.time && t <= o.endTime) {
     const pr = sliderProgress(o, t)
-    const [bx, by] = P(g, ...pointAt(s, pr))
+    const [bx, by] = toScreen(g, ...pointAt(s, pr))
     const span = Math.floor((t - o.time) / s.spanDuration)
     const rot = dirAt(o, pr) + (span % 2 === 1 ? Math.PI : 0)
     const frames = tex.frames('sliderb', '')
@@ -250,7 +250,7 @@ function drawApproach(f: Frame, g: Geo, bm: Beatmap, o: HitObject, preempt: numb
   const { ctx, tex, t } = f
   const u = clamp01((o.time - t) / preempt)
   const sc = 1 + 3 * u
-  const [x, y] = P(g, o.x, o.y)
+  const [x, y] = toScreen(g, o.x, o.y)
   const a = tex.get('approachcircle')
   const col = comboColour(f, bm, o)
   if (a) drawTex(ctx, a, tex.tinted(a, col), x, y, g.ck * sc, { alpha: appear * 0.9 })
@@ -275,25 +275,28 @@ function drawSpinner(f: Frame, g: Geo, o: HitObject) {
   const prog = clamp01((t - o.time) / Math.max(1, o.endTime - o.time))
   const spin = Math.max(0, t - o.time) / 1000
   const rot = spin * spin * 3 + spin * 6
-  const [cx, cy] = P(g, 256, 192)
+  const [cx, cy] = toScreen(g, 256, 192)
   const k = g.k
+  // LegacyNewStyleSpinner grows from 80% to full size with progress
+  const nk = k * (0.8 + 0.2 * prog * (2 - prog))
   if (tex.exists('spinner-top') || tex.exists('spinner-bottom')) {
     // "new" style (skin version 2+)
     const glow = tex.get('spinner-glow')
     if (glow) {
       ctx.save()
       ctx.globalCompositeOperation = 'lighter'
-      drawTex(ctx, glow, tex.tinted(glow, [3, 151, 255]), cx, cy, k * 0.8, { alpha: alpha * prog })
+      drawTex(ctx, glow, tex.tinted(glow, [3, 151, 255]), cx, cy, nk, { alpha: alpha * prog })
       ctx.restore()
     }
     const bottom = tex.get('spinner-bottom')
-    if (bottom) drawTex(ctx, bottom, bottom.img, cx, cy, k * 0.8, { alpha, rot: rot * 0.25 })
+    const topRot = tex.exists('spinner-middle2') ? rot * 0.5 : rot
+    if (bottom) drawTex(ctx, bottom, bottom.img, cx, cy, nk, { alpha, rot: topRot / 3 })
     const top = tex.get('spinner-top')
-    if (top) drawTex(ctx, top, top.img, cx, cy, k * 0.8, { alpha, rot: rot * 0.5 })
+    if (top) drawTex(ctx, top, top.img, cx, cy, nk, { alpha, rot: topRot })
     const m2 = tex.get('spinner-middle2')
-    if (m2) drawTex(ctx, m2, m2.img, cx, cy, k * 0.8, { alpha })
+    if (m2) drawTex(ctx, m2, m2.img, cx, cy, nk, { alpha, rot })
     const m = tex.get('spinner-middle')
-    if (m) drawTex(ctx, m, tex.tinted(m, [255, Math.round(255 * prog), Math.round(255 * prog)]), cx, cy, k * 0.8, { alpha })
+    if (m) drawTex(ctx, m, tex.tinted(m, [255, Math.round(255 * (1 - prog)), Math.round(255 * (1 - prog))]), cx, cy, nk, { alpha })
   } else if (tex.exists('spinner-background') || tex.exists('spinner-circle')) {
     const bg = tex.get('spinner-background')
     if (bg) drawTex(ctx, bg, bg.img, W / 2, H / 2 + 29 * k, k, { alpha })
@@ -355,7 +358,7 @@ function drawFollowPoints(f: Frame, g: Geo, bm: Beatmap, preempt: number) {
       const vanishAt = a.endTime + u * (b.time - a.endTime)
       if (t < appearAt || t > vanishAt + 200) continue
       const alpha = clamp01((t - appearAt) / 200) * (t > vanishAt ? 1 - (t - vanishAt) / 200 : 1)
-      const [x, y] = P(g, ap[0] + dx * u, ap[1] + dy * u)
+      const [x, y] = toScreen(g, ap[0] + dx * u, ap[1] + dy * u)
       if (fp) drawTex(ctx, fp, fp.img, x, y, g.ck, { rot: ang, alpha })
       else {
         ctx.fillStyle = `rgba(255,255,255,${alpha * 0.6})`
@@ -376,14 +379,14 @@ function drawJudgements(f: Frame, g: Geo, bm: Beatmap) {
     const j = frameAt(frames, t - end, 30, false)
     if (!j) continue
     const u = (t - end) / 700
-    const [x, y] = P(g, pos[0], pos[1])
+    const [x, y] = toScreen(g, pos[0], pos[1])
     drawTex(ctx, j, j.img, x, y, g.ck * (frames.length > 1 ? 1 : 0.9 + 0.1 * Math.min(1, u * 8)), { alpha: u > 0.6 ? 1 - (u - 0.6) / 0.4 : 1 })
   }
 }
 
 function drawCursor(f: Frame, g: Geo, bm: Beatmap, st: StdState) {
   const { ctx, tex, t, cfg } = f
-  const [cx, cy] = P(g, ...cursorPos(bm, t))
+  const [cx, cy] = toScreen(g, ...cursorPos(bm, t))
   st.trail = st.trail.filter((p) => t - p.t < 180 && p.t <= t)
   const last = st.trail[st.trail.length - 1]
   if (!last || Math.hypot(last.x - cx, last.y - cy) > 3) st.trail.push({ x: cx, y: cy, t })

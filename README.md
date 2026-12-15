@@ -39,7 +39,8 @@ Live at https://osuskinstudio.vercel.app (Vercel project `seantidev/osuskinstudi
   `skininfo.json` that names `ArgonSkin` / `ArgonProSkin`. lazer draws everything itself (filling
   spinner, HUD and all). It still reads combo colours from `skin.ini` and uses any hitsounds in the
   skin's files before argon's own. Images added to it are ignored. Skins exported from lazer this
-  way are recognised on import, and the preview shows them using the image rebuild below.
+  way are recognised on import. The osu! preview draws them from lazer's own numbers, HUD included
+  (`src/preview/argon.ts`); mania and catch previews use the image rebuild below.
 - **osu! argon as images**: argon redrawn as normal image files (`src/lib/argon.ts`), so its parts can
   be mixed into other skins or recoloured. Shapes, sizes and colours follow lazer's source.
   Hitsounds and the score font come from [ppy/osu-resources](https://github.com/ppy/osu-resources)

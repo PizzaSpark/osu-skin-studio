@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Pause, Play, Upload, Maximize2, Volume2, VolumeX, X, Gauge } from 'lucide-react'
+import { Loader2, Pause, Play, Upload, Maximize2, Volume2, VolumeX, X, Gauge } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
@@ -13,11 +13,12 @@ import { maniaKeyCounts } from '@/lib/mania'
 import { background, type Frame } from '@/preview/common'
 import { skinConfig } from '@/preview/config'
 import { renderStd, newStdState } from '@/preview/std'
+import { argonProgressRange, renderArgonStd } from '@/preview/argon'
 import { renderMania } from '@/preview/mania'
 import { renderCatch, newCatchState } from '@/preview/catch'
 import { Textures } from '@/preview/textures'
 import { lazerBase, type Skin } from '@/lib/skin'
-import { argonPreviewSkin } from '@/lib/argon'
+import { argonPreviewSkin, argonSprites } from '@/lib/argon'
 
 type Mode = 'osu' | 'mania' | 'catch'
 
@@ -53,20 +54,32 @@ export function Preview({ className = '' }: { className?: string }) {
     else setMode('osu')
   }, [map])
 
-  // lazer draws argon itself; preview it with the image rebuild plus the skin's own colours and sounds
+  // lazer draws argon with code. The osu! preview does the same (preview/argon.ts) and only needs a
+  // few images; mania and catch use the image rebuild plus the skin's own colours.
   const base = lazerBase(skin)
+  const argon = base === 'argon' || base === 'argon-pro' ? base : null
+  const rebuild = mode !== 'osu'
+  const [sprites, setSprites] = useState<Skin>()
   const [standIn, setStandIn] = useState<{ for: Skin; skin: Skin } | null>(null)
+  const [standInError, setStandInError] = useState(false)
   useEffect(() => {
-    if (!skin || (base !== 'argon' && base !== 'argon-pro')) return
+    if (!skin || !argon) return
     let alive = true
-    argonPreviewSkin(skin, base).then((s) => alive && setStandIn({ for: skin, skin: s }))
+    setStandInError(false)
+    const fail = () => alive && setStandInError(true)
+    if (rebuild) argonPreviewSkin(skin, argon, false).then((s) => alive && setStandIn({ for: skin, skin: s }), fail)
+    else argonSprites().then((s) => alive && setSprites(s), fail)
     return () => {
       alive = false
     }
-  }, [skin, base])
-  const drawn = base === 'argon' || base === 'argon-pro' ? (standIn && standIn.for === skin ? standIn.skin : undefined) : skin
-  const tex = useMemo(() => new Textures(drawn), [drawn])
-  const cfg = useMemo(() => skinConfig(drawn), [drawn])
+  }, [skin, argon, rebuild])
+  const standInReady = !!standIn && standIn.for === skin
+  const waiting = !!argon && rebuild && !standInReady
+  // argon's osu! renderer takes its images from argon and its combo colours from the skin
+  const styled = argon && rebuild && standInReady ? standIn.skin : skin
+  const images = argon && !rebuild ? sprites : styled
+  const tex = useMemo(() => new Textures(images), [images])
+  const cfg = useMemo(() => skinConfig(styled), [styled])
   const bgBitmap = useRef<ImageBitmap | null>(null)
   useEffect(() => {
     bgBitmap.current = null
@@ -158,7 +171,9 @@ export function Preview({ className = '' }: { className?: string }) {
       ctx.globalAlpha = 1
       ctx.globalCompositeOperation = 'source-over'
       background(f, bgBitmap.current, mode === 'mania' ? 0.85 : 0.72)
-      if (content.std) renderStd(f, content.std, std)
+      if (waiting) return
+      if (content.std && argon) renderArgonStd(f, content.std, argon === 'argon-pro')
+      else if (content.std) renderStd(f, content.std, std)
       else if (content.mania) renderMania(f, content.mania, { keys, scrollMs })
       else if (content.catch) renderCatch(f, content.catch, bm.cs, bm.ar, ctch)
       const p = Math.max(0, Math.min(1, (t - start) / Math.max(1, end - start)))
@@ -166,7 +181,7 @@ export function Preview({ className = '' }: { className?: string }) {
     }
     raf = requestAnimationFrame(loop)
     return () => cancelAnimationFrame(raf)
-  }, [tex, cfg, content, keys, scrollMs, playing, start, end, mode, bm])
+  }, [tex, cfg, content, keys, scrollMs, playing, start, end, mode, bm, argon, waiting])
 
   async function onFile(file: File) {
     try {
@@ -260,15 +275,32 @@ export function Preview({ className = '' }: { className?: string }) {
             Mixer preview
           </div>
         )}
-        <div
-          className="absolute inset-x-0 bottom-0 h-1.5 cursor-pointer bg-white/10"
-          onClick={(e) => {
-            const r = e.currentTarget.getBoundingClientRect()
-            seekTo.current = start + ((e.clientX - r.left) / r.width) * (end - start)
-          }}
-        >
-          <div ref={barRef} className="h-full w-full origin-left bg-primary will-change-transform" style={{ transform: 'scaleX(0)' }} />
-        </div>
+        {waiting && (
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center gap-2 text-sm text-white/80">
+            {standInError ? 'Couldn’t load argon. Check your connection and reload.' : <><Loader2 className="size-4 animate-spin" /> Loading argon…</>}
+          </div>
+        )}
+        {argon && content.std ? (
+          // argon's HUD has its own song progress bar here, so seeking happens on that
+          <div
+            className="absolute inset-x-[5%] bottom-0 h-[5%] min-h-2 cursor-pointer"
+            onClick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect()
+              const [from, to] = argonProgressRange(bm)
+              seekTo.current = from + ((e.clientX - r.left) / r.width) * (to - from)
+            }}
+          />
+        ) : (
+          <div
+            className="absolute inset-x-0 bottom-0 h-1.5 cursor-pointer bg-white/10"
+            onClick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect()
+              seekTo.current = start + ((e.clientX - r.left) / r.width) * (end - start)
+            }}
+          >
+            <div ref={barRef} className="h-full w-full origin-left bg-primary will-change-transform" style={{ transform: 'scaleX(0)' }} />
+          </div>
+        )}
       </div>
 
       <div className="flex w-full flex-wrap items-center gap-2 text-xs text-muted-foreground" style={{ maxWidth: 'min(100cqw, calc((100cqh - 72px) * 16 / 9))' }}>

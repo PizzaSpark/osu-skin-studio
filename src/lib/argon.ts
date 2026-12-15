@@ -9,6 +9,7 @@ type RGB = [number, number, number]
 
 const argonFiles = import.meta.glob('../assets/defaults/argon/**/*', { query: '?url', import: 'default' }) as Record<string, () => Promise<string>>
 const proFiles = import.meta.glob('../assets/defaults/argon-pro/**/*', { query: '?url', import: 'default' }) as Record<string, () => Promise<string>>
+const argonImages = Object.fromEntries(Object.entries(argonFiles).filter(([p]) => p.includes('/argon/img/')))
 
 // ---- numbers from lazer ----
 const R = 64 // OsuHitObject.OBJECT_RADIUS
@@ -121,40 +122,48 @@ function text(c: Ctx, s: string, x: number, y: number, size: number, weight: num
   c.fillText(s, x, y)
 }
 
-async function drawOsu(): Promise<Record<string, Uint8Array>> {
-  const out: Record<string, Uint8Array> = {}
+/**
+ * Wait for a whole batch of png()s. Browsers encode canvases as a low-priority job (about a second
+ * each while the preview is animating), so start them all first instead of awaiting one by one.
+ */
+async function encodeAll(images: Record<string, Promise<Uint8Array>>): Promise<Record<string, Uint8Array>> {
+  return Object.fromEntries(await Promise.all(Object.entries(images).map(async ([k, v]) => [k, await v] as const)))
+}
+
+async function drawOsu(pro: boolean): Promise<Record<string, Uint8Array>> {
+  const out: Record<string, Promise<Uint8Array>> = {}
   const C = D / 2
 
   // hitcircle: drawn in greys, osu! multiplies it by the combo colour (ArgonMainCirclePiece).
-  out['hitcircle@2x.png'] = await png(D, D, (c) => {
+  out['hitcircle@2x.png'] = png(D, D, (c) => {
     disc(c, C, C, D - 1, grey(dk(4)))
     disc(c, C, C, OUTER_GRADIENT, vgrad(c, C - OUTER_GRADIENT / 2, C + OUTER_GRADIENT / 2, grey(1), grey(dk(0.1))))
     disc(c, C, C, INNER_GRADIENT, vgrad(c, C - INNER_GRADIENT / 2, C + INNER_GRADIENT / 2, grey(dk(0.5)), grey(dk(0.6))))
     disc(c, C, C, INNER_FILL, grey(dk(4)))
   })
   // the white border is not tinted
-  out['hitcircleoverlay@2x.png'] = await png(D, D, (c) => ring(c, C, C, D, BORDER, '#fff'))
+  out['hitcircleoverlay@2x.png'] = png(D, D, (c) => ring(c, C, C, D, BORDER, '#fff'))
 
   for (let i = 0; i <= 9; i++) {
-    out[`default-${i}@2x.png`] = await png(34, 48, (c) => text(c, String(i), 17, 26, 52, 700, '#fff'))
+    out[`default-${i}@2x.png`] = png(34, 48, (c) => text(c, String(i), 17, 26, 52, 700, '#fff'))
   }
 
   // slider ball (ArgonSliderBall): accent gradient fill, white border, angle-right icon
   const B = OUTER_GRADIENT
-  out['sliderb@2x.png'] = await png(B, B, (c) => {
+  out['sliderb@2x.png'] = png(B, B, (c) => {
     disc(c, B / 2, B / 2, B, vgrad(c, 0, B, grey(1), grey(dk(0.5))))
     ring(c, B / 2, B / 2, B, GRADIENT, '#fff')
     chevron(c, B / 2, B / 2, 14, 30, 'right', '#fff', 7)
   })
   // follow circle (ArgonFollowCircle): 4px gradient border, 30% fill
   const F = B * 2.4
-  out['sliderfollowcircle@2x.png'] = await png(F, F, (c) => {
+  out['sliderfollowcircle@2x.png'] = png(F, F, (c) => {
     disc(c, F / 2, F / 2, F, vgrad(c, 0, F, 'rgba(252,97,143,0.18)', 'rgba(187,26,65,0.18)'))
     ring(c, F / 2, F / 2, F, 4, vgrad(c, 0, F, PINK, PINK_DARK))
   })
-  out['sliderscorepoint@2x.png'] = await png(14, 14, (c) => ring(c, 7, 7, 12, 2.5, '#fff'))
+  out['sliderscorepoint@2x.png'] = png(14, 14, (c) => ring(c, 7, 7, 12, 2.5, '#fff'))
   // reverse arrow (ArgonReverseArrow): white pill with a dark double chevron
-  out['reversearrow@2x.png'] = await png(D, D, (c) => {
+  out['reversearrow@2x.png'] = png(D, D, (c) => {
     roundRect(c, C - 20, C - 10, 40, 20, 10)
     c.fillStyle = '#fff'
     c.fill()
@@ -162,11 +171,11 @@ async function drawOsu(): Promise<Record<string, Uint8Array>> {
     chevron(c, C + 4, C, 5, 9, 'right', '#222', 2.6)
   })
   // follow point (ArgonFollowPoint): pink chevron
-  out['followpoint@2x.png'] = await png(16, 16, (c) => chevron(c, 8, 8, 5, 9, 'right', vgrad(c, 3, 13, PINK, PINK_DARK), 2.6))
+  out['followpoint@2x.png'] = png(16, 16, (c) => chevron(c, 8, 8, 5, 9, 'right', vgrad(c, 3, 13, PINK, PINK_DARK), 2.6))
 
   // cursor (ArgonCursor, OsuCursor.SIZE = 28)
   const S = 28
-  out['cursor@2x.png'] = await png(S + 16, S + 16, (c) => {
+  out['cursor@2x.png'] = png(S + 16, S + 16, (c) => {
     const m = (S + 16) / 2
     disc(c, m, m, S, 'rgba(100,39,57,0.4)')
     ring(c, m, m, S, 6 * (S / 56), vgrad(c, m - S / 2, m + S / 2, PINK, PINK_DARK))
@@ -176,82 +185,89 @@ async function drawOsu(): Promise<Record<string, Uint8Array>> {
     disc(c, m, m, S * 0.2, '#fff')
   })
 
-  // judgements (ArgonJudgementPiece colours): great shows nothing
-  out['hit300@2x.png'] = await png(1, 1, () => {})
-  out['hit300k@2x.png'] = await png(1, 1, () => {})
-  out['hit300g@2x.png'] = await png(1, 1, () => {})
-  const judge = (label: string, colour: string) => png(90, 30, (c) => text(c, label, 45, 16, 20, 700, colour))
-  out['hit100@2x.png'] = await judge('OK', '#B3D944')
-  out['hit100k@2x.png'] = await judge('OK', '#B3D944')
-  out['hit50@2x.png'] = await judge('MEH', '#FFCC22')
-  out['hit0@2x.png'] = await judge('MISS', '#ED1121')
+  // judgements (ArgonJudgementPiece colours): argon pro shows nothing for a perfect hit
+  const judge = (label: string, colour: string) =>
+    png(110, 30, (c) => {
+      c.letterSpacing = '5px'
+      text(c, label, 57.5, 16, 20, 700, colour)
+    })
+  for (const n of ['hit300', 'hit300k', 'hit300g']) out[`${n}@2x.png`] = pro ? png(1, 1, () => {}) : judge('GREAT', '#66CCFF')
+  out['hit100@2x.png'] = judge('OK', '#B3D944')
+  out['hit100k@2x.png'] = judge('OK', '#B3D944')
+  out['hit50@2x.png'] = judge('MEH', '#FFCC22')
+  out['hit0@2x.png'] = judge('MISS', '#ED1121')
 
-  // spinner, mapped onto lazer's legacy "new style" layers (LegacyNewStyleSpinner):
-  //   spinner-glow   fades in with spin progress (tinted blue, additive) -> argon's progress arcs
-  //   spinner-bottom turns at a third of the spin                     -> disc, pink edge, ring arcs
-  //   spinner-top    turns with the spin                              -> argon's 25 ticks
-  //   spinner-middle2 turns with the spin                             -> centre rings
-  const SP = 512
+  // spinner, mapped onto lazer's legacy "new style" layers (LegacyNewStyleSpinner), bottom to top:
+  //   spinner-glow    fades in with spin progress (tinted blue, additive) -> argon's progress arcs
+  //   spinner-bottom  turns at a sixth of the spin                        -> pink fill, ring arcs
+  //   spinner-top     turns at half the spin                              -> argon's 25 ticks
+  //   spinner-middle2 turns with the spin                                 -> centre rings
+  // The glow is the lowest layer, so nothing above it may be opaque or the arcs disappear.
+  // These layers are drawn at 0.625 playfield units per pixel; argon's spinner is 384 units wide.
+  const U = 1 / 0.625
+  const SP = 704
   const SC = SP / 2
-  const RAD = SC - 14
+  const RAD = 192 * U
+  const RING = 184 * U
   const arc = (c: Ctx, r: number, centreDeg: number, spanFrac: number, width: number, stroke: string) => {
     const half = spanFrac * Math.PI
     const mid = (centreDeg * Math.PI) / 180
     c.beginPath()
-    c.arc(SC, SC, r, mid - half, mid + half)
+    c.arc(SC, SC, r - width / 2, mid - half, mid + half)
     c.lineWidth = width
     c.lineCap = 'round'
     c.strokeStyle = stroke
     c.stroke()
   }
-  out['spinner-bottom@2x.png'] = await png(SP, SP, (c) => {
-    c.shadowColor = 'rgba(252,97,143,0.9)'
-    c.shadowBlur = 24
-    disc(c, SC, SC, RAD * 2, 'rgba(14,14,18,0.92)')
-    c.shadowBlur = 0
+  out['spinner-bottom@2x.png'] = png(SP, SP, (c) => {
+    const g = c.createRadialGradient(SC, SC, RING * 0.94, SC, SC, SC)
+    g.addColorStop(0, 'rgba(252,97,143,0.22)')
+    g.addColorStop(1, 'rgba(252,97,143,0)')
+    disc(c, SC, SC, SP, g)
     // ArgonSpinnerRingArc: thin white arcs over 31% of the circle, top and bottom
-    arc(c, RAD - 6, -90, 0.31, 5, '#fff')
-    arc(c, RAD - 6, 90, 0.31, 5, '#fff')
+    arc(c, RING, -90, 0.31, 3.7 * U, '#fff')
+    arc(c, RING, 90, 0.31, 3.7 * U, '#fff')
     // (argon's grey progress-arc backgrounds are left out: this layer turns, so they'd drift off the glow)
   })
-  out['spinner-glow@2x.png'] = await png(SP, SP, (c) => {
+  out['spinner-glow@2x.png'] = png(SP, SP, (c) => {
     c.shadowColor = 'rgba(255,255,255,0.9)'
-    c.shadowBlur = 18
-    arc(c, RAD - 22, 0, 0.15, 26, '#fff')
-    arc(c, RAD - 22, 180, 0.15, 26, '#fff')
+    c.shadowBlur = 40
+    arc(c, RAD, 0, 0.15, 23 * U, '#fff')
+    arc(c, RAD, 180, 0.15, 23 * U, '#fff')
   })
-  out['spinner-top@2x.png'] = await png(SP, SP, (c) => {
-    // ArgonSpinnerTicks: 25 rounded outlines, 30x5
+  out['spinner-top@2x.png'] = png(SP, SP, (c) => {
+    // ArgonSpinnerTicks: 25 rounded outlines, 30x5, tilted 30 degrees off the radius
     const n = 25
     for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2
       c.save()
-      c.translate(SC, SC)
-      c.rotate((-(i / n) * 360 - 120) * (Math.PI / 180))
-      roundRect(c, RAD * 0.52, -5, 46, 10, 5)
-      c.lineWidth = 3
+      c.translate(SC + Math.sin(a) * RING * 0.75, SC + Math.cos(a) * RING * 0.75)
+      c.rotate(-a - (120 * Math.PI) / 180)
+      roundRect(c, -14 * U, -1.5 * U, 28 * U, 3 * U, 1.5 * U)
+      c.lineWidth = 2 * U
       c.strokeStyle = '#fff'
-      c.shadowColor = 'rgba(255,255,255,0.2)'
-      c.shadowBlur = 12
+      c.shadowColor = 'rgba(255,255,255,0.3)'
+      c.shadowBlur = 40
       c.stroke()
       c.restore()
     }
   })
-  out['spinner-middle2@2x.png'] = await png(120, 120, (c) => {
-    ring(c, 60, 60, 80, 12, '#fff')
-    ring(c, 60, 60, 100, 3, 'rgba(255,255,255,0.8)')
+  out['spinner-middle2@2x.png'] = png(120, 120, (c) => {
+    ring(c, 60, 60, 25.6 * U, 8 * U, '#fff')
+    ring(c, 60, 60, 32 * U, 2.4 * U, '#fff')
   })
-  out['spinner-middle@2x.png'] = await png(1, 1, () => {})
-  out['spinner-approachcircle@2x.png'] = await png(1, 1, () => {})
-  out['spinner-spin@2x.png'] = await png(160, 40, (c) => text(c, 'SPIN', 80, 21, 28, 700, '#fff'))
-  out['spinner-clear@2x.png'] = await png(200, 40, (c) => text(c, 'CLEAR', 100, 21, 28, 700, '#fff'))
+  out['spinner-middle@2x.png'] = png(1, 1, () => {})
+  out['spinner-approachcircle@2x.png'] = png(1, 1, () => {})
+  out['spinner-spin@2x.png'] = png(160, 40, (c) => text(c, 'SPIN', 80, 21, 28, 700, '#fff'))
+  out['spinner-clear@2x.png'] = png(200, 40, (c) => text(c, 'CLEAR', 100, 21, 28, 700, '#fff'))
 
   // health bar: slim argon-style line
-  out['scorebar-bg@2x.png'] = await png(640, 24, (c) => {
+  out['scorebar-bg@2x.png'] = png(640, 24, (c) => {
     roundRect(c, 8, 10, 600, 6, 3)
     c.fillStyle = 'rgba(255,255,255,0.12)'
     c.fill()
   })
-  out['scorebar-colour@2x.png'] = await png(600, 6, (c) => {
+  out['scorebar-colour@2x.png'] = png(600, 6, (c) => {
     roundRect(c, 0, 0, 600, 6, 3)
     const g = c.createLinearGradient(0, 0, 600, 0)
     g.addColorStop(0, PINK_DARK)
@@ -259,16 +275,16 @@ async function drawOsu(): Promise<Record<string, Uint8Array>> {
     c.fillStyle = g
     c.fill()
   })
-  return out
+  return encodeAll(out)
 }
 
 async function drawMania(): Promise<Record<string, Uint8Array>> {
-  const out: Record<string, Uint8Array> = {}
+  const out: Record<string, Promise<Uint8Array>> = {}
   const W = 60 // ColumnWidth in argon
   const NH = 42 // ArgonNotePiece.NOTE_HEIGHT
   const CR = 3.4
   for (const [name, col] of Object.entries(MANIA) as [ManiaColour, RGB][]) {
-    const note = await png(W, NH, (c) => {
+    const note = png(W, NH, (c) => {
       roundRect(c, 1, 0, W - 2, NH, CR)
       c.fillStyle = vgrad(c, 0, NH, 'rgba(0,0,0,0)', 'rgba(0,0,0,0.9)')
       c.fill()
@@ -279,21 +295,21 @@ async function drawMania(): Promise<Record<string, Uint8Array>> {
     })
     out[`argon/mania-note-${name}@2x.png`] = note
     out[`argon/mania-note-${name}H@2x.png`] = note
-    out[`argon/mania-note-${name}L@2x.png`] = await png(W, 16, (c) => {
+    out[`argon/mania-note-${name}L@2x.png`] = png(W, 16, (c) => {
       c.fillStyle = rgba(darken(col, 1.2), 0.85)
       c.fillRect(4, 0, W - 8, 16)
       c.fillStyle = rgba(col)
       c.fillRect(4, 0, 2, 16)
       c.fillRect(W - 6, 0, 2, 16)
     })
-    out[`argon/mania-key-${name}@2x.png`] = await png(W, 78, (c) => {
+    out[`argon/mania-key-${name}@2x.png`] = png(W, 78, (c) => {
       c.fillStyle = 'rgba(14,14,18,0.95)'
       c.fillRect(0, 0, W, 78)
       roundRect(c, 6, 10, W - 12, 6, 3)
       c.fillStyle = rgba(col, 0.45)
       c.fill()
     })
-    out[`argon/mania-key-${name}D@2x.png`] = await png(W, 78, (c) => {
+    out[`argon/mania-key-${name}D@2x.png`] = png(W, 78, (c) => {
       c.fillStyle = vgrad(c, 0, 78, rgba(col, 0.55), 'rgba(14,14,18,0.95)')
       c.fillRect(0, 0, W, 78)
       roundRect(c, 6, 10, W - 12, 6, 3)
@@ -301,8 +317,8 @@ async function drawMania(): Promise<Record<string, Uint8Array>> {
       c.fill()
     })
   }
-  out['argon/mania-blank@2x.png'] = await png(1, 1, () => {})
-  return out
+  out['argon/mania-blank@2x.png'] = png(1, 1, () => {})
+  return encodeAll(out)
 }
 
 function maniaIni(): string {
@@ -375,15 +391,36 @@ export function buildLazerSkin(base: Exclude<LazerBase, 'triangles'>): Skin {
   return makeSkin(files, name)
 }
 
-const standIns = new Map<BuiltinId, Promise<Skin>>()
+let sprites: Promise<Skin> | null = null
+
+/** The few real images argon has (digits, approach circle, cursor trail), for drawing it with code. */
+export function argonSprites(): Promise<Skin> {
+  if (!sprites) {
+    sprites = fetchAll(argonImages, '/defaults/argon/', () => {}).then((r) =>
+      makeSkin(new Map(Object.entries(r).map(([path, data]) => [path.toLowerCase(), { path, data }])), 'argon sprites'),
+    )
+    // let a failed download be retried
+    sprites.catch(() => (sprites = null))
+  }
+  return sprites
+}
+
+const standIns = new Map<string, Promise<Skin>>()
 
 /**
- * For previewing a lazer-drawn argon skin: the image rebuild with the skin's own colours and
- * sounds on top, since the preview can only draw images.
+ * A lazer-drawn argon skin as images: the image rebuild with the skin's own colours and sounds on
+ * top. The preview passes `sounds: false`, which skips downloading argon's hitsounds.
  */
-export async function argonPreviewSkin(skin: Skin, base: 'argon' | 'argon-pro'): Promise<Skin> {
-  if (!standIns.has(base)) standIns.set(base, buildArgon(base))
-  const images = await standIns.get(base)!
+export async function argonPreviewSkin(skin: Skin, base: 'argon' | 'argon-pro', sounds = true): Promise<Skin> {
+  const key = `${base}|${sounds}`
+  let build = standIns.get(key)
+  if (!build) {
+    build = buildArgon(base, undefined, sounds)
+    standIns.set(key, build)
+    // let a failed download be retried
+    build.catch(() => standIns.delete(key))
+  }
+  const images = await build
   const files = new Map(images.files)
   for (const [k, f] of skin.files) if (!/\.(png|jpe?g|ini|json)$/i.test(k)) files.set(k, f)
   // keep the rebuild's [Mania] layout, take [Colours] from the real skin
@@ -400,7 +437,7 @@ export async function argonPreviewSkin(skin: Skin, base: 'argon' | 'argon-pro'):
 }
 
 /** Build the argon (or argon pro) skin as regular files. */
-export async function buildArgon(id: 'argon' | 'argon-pro', onProgress?: (fraction: number, detail: string) => void): Promise<Skin> {
+export async function buildArgon(id: 'argon' | 'argon-pro', onProgress?: (fraction: number, detail: string) => void, sounds = true): Promise<Skin> {
   try {
     await document.fonts.load('700 52px Torus')
   } catch {
@@ -408,14 +445,16 @@ export async function buildArgon(id: 'argon' | 'argon-pro', onProgress?: (fracti
   }
   const name = id === 'argon-pro' ? 'osu! argon pro (as images)' : 'osu! argon (as images)'
   // two drawing steps plus one per downloaded file
-  const total = 2 + Object.keys(argonFiles).length + (id === 'argon-pro' ? Object.keys(proFiles).length : 0)
+  const sharedFiles = sounds ? argonFiles : argonImages
+  const extraFiles = sounds && id === 'argon-pro' ? proFiles : {}
+  const total = 2 + Object.keys(sharedFiles).length + Object.keys(extraFiles).length
   let done = 0
   const tick = () => onProgress?.(++done / total, done < total ? `Loading sounds and score font (${done} of ${total})…` : 'Putting the skin together…')
   const [osu, mania, shared, pro]: Record<string, Uint8Array>[] = await Promise.all([
-    drawOsu().then((r) => (tick(), r)),
+    drawOsu(id === 'argon-pro').then((r) => (tick(), r)),
     drawMania().then((r) => (tick(), r)),
-    fetchAll(argonFiles, '/defaults/argon/', tick),
-    id === 'argon-pro' ? fetchAll(proFiles, '/defaults/argon-pro/', tick) : Promise.resolve({}),
+    fetchAll(sharedFiles, '/defaults/argon/', tick),
+    fetchAll(extraFiles, '/defaults/argon-pro/', tick),
   ])
   const files = new Map<string, SkinFile>()
   const put = (path: string, data: Uint8Array) => files.set(path.toLowerCase(), { path, data })
