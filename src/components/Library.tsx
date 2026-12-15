@@ -63,7 +63,7 @@ export function ImportButtons({ compact = false }: { compact?: boolean }) {
   )
 }
 
-export function Library() {
+export function Library({ onPick, className }: { onPick?: () => void; className?: string }) {
   const library = useStore((s) => s.library)
   const activeId = useStore((s) => s.activeId)
   const setActive = useStore((s) => s.setActive)
@@ -72,7 +72,7 @@ export function Library() {
   const [name, setName] = useState('')
 
   return (
-    <aside className="flex min-h-0 flex-col border-r bg-sidebar">
+    <aside className={cn('flex min-h-0 flex-col border-r bg-sidebar', className)}>
       <div className="flex items-center justify-between px-4 pb-2 pt-4">
         <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Library</h2>
         <Button size="icon-xs" variant="ghost" onClick={newBlankSkin} title="New blank skin" aria-label="New blank skin">
@@ -89,8 +89,15 @@ export function Library() {
               <div
                 role="button"
                 tabIndex={0}
-                onClick={() => setActive(s.id)}
-                onKeyDown={(e) => e.key === 'Enter' && setActive(s.id)}
+                onClick={() => {
+                  setActive(s.id)
+                  onPick?.()
+                }}
+                onKeyDown={(e) => {
+                  if (e.key !== 'Enter') return
+                  setActive(s.id)
+                  onPick?.()
+                }}
                 className={cn(
                   'group flex items-center gap-3 rounded-lg p-2 text-left outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring',
                   s.id === activeId && 'bg-sidebar-accent ring-1 ring-primary/60',
@@ -112,7 +119,7 @@ export function Library() {
                 </div>
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <Button size="icon-xs" variant="ghost" className="opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100" onClick={(e) => e.stopPropagation()} aria-label="Skin actions">
+                    <Button size="icon-xs" variant="ghost" className="[@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 data-[state=open]:opacity-100" onClick={(e) => e.stopPropagation()} aria-label="Skin actions">
                       <MoreHorizontal />
                     </Button>
                   </DropdownMenuTrigger>

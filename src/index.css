@@ -151,3 +151,9 @@
     radial-gradient(900px 200px at 90% -80%, oklch(0.65 0.18 280 / 30%), transparent 70%),
     var(--sidebar);
 }
+
+/* Radix ScrollArea wraps content in a display:table div that grows to fit its widest child,
+   which breaks truncation and lets rows overflow on narrow screens. */
+[data-slot='scroll-area-viewport'] > div {
+  display: block !important;
+}

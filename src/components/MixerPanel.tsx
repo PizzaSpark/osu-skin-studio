@@ -123,7 +123,7 @@ export function MixerPanel() {
                   <div className="font-semibold">{c.label}</div>
                   <div className="text-xs leading-snug text-muted-foreground">{c.description}</div>
                 </div>
-                <div className="flex h-12 flex-[2] items-center gap-1.5 overflow-hidden">
+                <div className="flex h-12 min-w-0 flex-[2] items-center gap-1.5 overflow-hidden">
                   {srcSkin ? <Showcase skin={srcSkin} category={c.id} names={c.showcase} /> : null}
                 </div>
                 <Select value={chosen} onValueChange={(v) => setSources((s) => ({ ...s, [c.id]: v === BASE ? undefined : v }))}>
