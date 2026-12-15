@@ -29,4 +29,4 @@ The UI uses Torus when the font files are present in `public/fonts/` (see the RE
 
 ## Deploy
 
-Live at https://osuskinstudio.vercel.app (Vercel project `seantidev/osuskinstudio`). Redeploy with `npx vercel deploy --prod`.
+Live at https://osuskinstudio.vercel.app (Vercel project `seantidev/osuskinstudio`). Every push to `master` on GitHub deploys to production automatically; other branches get preview URLs.
