@@ -24,7 +24,7 @@ export function elementsOf(skin: Skin): Element[] {
   const groups = new Map<string, SkinFile[]>()
   for (const f of skin.files.values()) {
     const k = keyOf(f.path)
-    if (k === 'skin.ini') continue
+    if (k === 'skin.ini' || k === 'skininfo.json') continue
     const el = isAudio(k) ? k.replace(/\.[^./]+$/, '') : elementName(k)
     groups.set(el, [...(groups.get(el) ?? []), f])
   }

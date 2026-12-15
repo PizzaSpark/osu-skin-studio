@@ -259,3 +259,29 @@ export function duplicateSkin(skin: Skin, name: string): Skin {
 }
 
 export { cloneIni }
+
+// ---------- lazer's own skins ----------
+
+/** Which of lazer's code-drawn skins a skin is based on (from skininfo.json), or null for a normal image skin. */
+export type LazerBase = 'argon' | 'argon-pro' | 'triangles'
+
+export function lazerBase(skin: Skin | undefined): LazerBase | null {
+  const f = skin?.files.get('skininfo.json')
+  if (!f) return null
+  try {
+    const info = JSON.parse(new TextDecoder().decode(f.data).replace(/^﻿/, '')) as { InstantiationInfo?: string }
+    const t = info.InstantiationInfo ?? ''
+    if (/\bArgonProSkin\b/.test(t)) return 'argon-pro'
+    if (/\bArgonSkin\b/.test(t)) return 'argon'
+    if (/\bTrianglesSkin\b|\bDefaultSkin\b/.test(t)) return 'triangles'
+  } catch {
+    // not JSON: treat as a normal skin
+  }
+  return null
+}
+
+export const LAZER_BASE_NAMES: Record<LazerBase, string> = {
+  argon: 'osu! argon',
+  'argon-pro': 'osu! argon pro',
+  triangles: 'osu! triangles',
+}

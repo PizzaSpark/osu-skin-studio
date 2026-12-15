@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { BUILTINS, buildArgon, type BuiltinId } from '@/lib/argon'
+import { BUILTINS, buildArgon, buildLazerSkin, type BuiltinId } from '@/lib/argon'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { filesFromInput } from '@/lib/drop'
@@ -15,17 +15,24 @@ import { importFiles, newBlankSkin, useStore, type DroppedFile } from '@/lib/sto
 import { cn } from '@/lib/utils'
 import { SkinCover } from './Thumb'
 
-/** Add one of osu!'s default skins (rebuilt as files) to the library. */
+/** Add one of osu!'s default skins to the library. */
 export async function addBuiltin(id: BuiltinId) {
   const st = useStore.getState()
+  if (id !== 'argon-images') {
+    // the real skin: lazer draws it, so this is just skin.ini + skininfo.json
+    const skin = buildLazerSkin(id)
+    st.addSkins([skin])
+    toast.success(`Added “${skin.name}”`, { description: 'lazer draws this one itself. Change its combo colours in Settings and its hitsounds in Assets or the Mixer.' })
+    return
+  }
   const info = BUILTINS.find((b) => b.id === id)!
   st.setProgress({ title: `Building ${info.name}`, detail: 'Drawing circles, sliders, cursor and mania notes…', value: 0.05 })
   try {
-    const skin = await buildArgon(id, (f, detail) => useStore.getState().setProgress({ title: `Building ${info.name}`, detail, value: 0.05 + f * 0.9 }))
+    const skin = await buildArgon('argon', (f, detail) => useStore.getState().setProgress({ title: `Building ${info.name}`, detail, value: 0.05 + f * 0.9 }))
     st.setProgress({ title: 'Done', detail: `${skin.name} ready`, value: 1 })
     await new Promise((r) => setTimeout(r, 300))
     st.addSkins([skin])
-    toast.success(`Added “${skin.name}”`, { description: 'A normal skin now: export it, mix from it or recolour it.' })
+    toast.success(`Added “${skin.name}”`, { description: 'Argon as normal images: mix its parts into other skins or recolour them.' })
   } catch (e) {
     toast.error(`Couldn't build ${info.name}`, { description: String((e as Error)?.message ?? e) })
   } finally {

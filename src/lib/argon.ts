@@ -2,8 +2,8 @@
 // them. This rebuilds them as a normal skin (images + skin.ini) using the sizes and colours from
 // lazer's source (osu.Game.Rulesets.*/Skinning/Argon), plus argon's own sounds and score font
 // from ppy/osu-resources (CC BY-NC 4.0).
-import { makeSkin, type Skin, type SkinFile } from './skin'
-import { formatColour } from './ini'
+import { makeSkin, type LazerBase, type Skin, type SkinFile } from './skin'
+import { ensureSection, formatColour, getSection, parseIni, serializeIni, setValue, deleteKey, entries } from './ini'
 
 type RGB = [number, number, number]
 
@@ -346,21 +346,67 @@ async function fetchAll(globbed: Record<string, () => Promise<string>>, base: st
   return out
 }
 
-export type BuiltinId = 'argon' | 'argon-pro'
+export type BuiltinId = 'argon' | 'argon-pro' | 'argon-images'
 
 export const BUILTINS: { id: BuiltinId; name: string; description: string }[] = [
-  { id: 'argon', name: 'osu! argon', description: 'lazer’s default skin, rebuilt as images so you can export, mix and recolour it.' },
-  { id: 'argon-pro', name: 'osu! argon pro', description: 'argon with the punchier “pro” hitsounds.' },
+  { id: 'argon', name: 'osu! argon', description: 'The real thing: lazer draws it, spinner and HUD included. Change its colours and hitsounds.' },
+  { id: 'argon-pro', name: 'osu! argon pro', description: 'Same, with argon pro’s punchier hitsounds.' },
+  { id: 'argon-images', name: 'osu! argon as images', description: 'Argon redrawn as image files, to mix its parts into other skins.' },
 ]
 
+const enc = (s: string) => new TextEncoder().encode(s)
+
+/**
+ * A skin lazer draws itself, exactly like lazer's own export: skin.ini + skininfo.json naming
+ * ArgonSkin / ArgonProSkin. lazer still reads combo colours from skin.ini and hitsounds from the
+ * skin's own files, so those stay editable.
+ */
+export function buildLazerSkin(base: Exclude<LazerBase, 'triangles'>): Skin {
+  const pro = base === 'argon-pro'
+  const name = pro ? 'osu! argon pro (custom)' : 'osu! argon (custom)'
+  const files = new Map<string, SkinFile>()
+  const put = (path: string, data: Uint8Array) => files.set(path.toLowerCase(), { path, data })
+  const combos = ARGON_COMBO.map((c, i) => `Combo${i + 1}: ${formatColour(c)}`).join('\r\n')
+  put('skin.ini', enc(`\uFEFF[General]\r\nName: ${name}\r\nAuthor: \r\nVersion: latest\r\n\r\n[Colours]\r\n${combos}\r\n\r\n[Fonts]\r\n\r\n[CatchTheBeat]\r\n`))
+  put(
+    'skininfo.json',
+    enc(JSON.stringify({ Name: name, Creator: '', InstantiationInfo: pro ? 'osu.Game.Skinning.ArgonProSkin, osu.Game' : 'osu.Game.Skinning.ArgonSkin, osu.Game' }, null, 2)),
+  )
+  return makeSkin(files, name)
+}
+
+const standIns = new Map<BuiltinId, Promise<Skin>>()
+
+/**
+ * For previewing a lazer-drawn argon skin: the image rebuild with the skin's own colours and
+ * sounds on top, since the preview can only draw images.
+ */
+export async function argonPreviewSkin(skin: Skin, base: 'argon' | 'argon-pro'): Promise<Skin> {
+  if (!standIns.has(base)) standIns.set(base, buildArgon(base))
+  const images = await standIns.get(base)!
+  const files = new Map(images.files)
+  for (const [k, f] of skin.files) if (!/\.(png|jpe?g|ini|json)$/i.test(k)) files.set(k, f)
+  // keep the rebuild's [Mania] layout, take [Colours] from the real skin
+  const doc = parseIni(new TextDecoder().decode(images.files.get('skin.ini')!.data))
+  const own = skin.files.get('skin.ini')
+  const ownColours = own ? getSection(parseIni(new TextDecoder().decode(own.data)), 'Colours') : undefined
+  if (ownColours && entries(ownColours).some(([k]) => /^Combo\d$/i.test(k))) {
+    const col = ensureSection(doc, 'Colours')
+    for (let i = 1; i <= 8; i++) deleteKey(col, `Combo${i}`)
+    for (const [k, v] of entries(ownColours)) setValue(col, k, v)
+  }
+  files.set('skin.ini', { path: 'skin.ini', data: enc(serializeIni(doc)) })
+  return { ...images, id: skin.id, name: skin.name, files, rev: skin.rev }
+}
+
 /** Build the argon (or argon pro) skin as regular files. */
-export async function buildArgon(id: BuiltinId, onProgress?: (fraction: number, detail: string) => void): Promise<Skin> {
+export async function buildArgon(id: 'argon' | 'argon-pro', onProgress?: (fraction: number, detail: string) => void): Promise<Skin> {
   try {
     await document.fonts.load('700 52px Torus')
   } catch {
     // falls back to Outfit
   }
-  const name = id === 'argon-pro' ? 'osu! argon pro (rebuilt)' : 'osu! argon (rebuilt)'
+  const name = id === 'argon-pro' ? 'osu! argon pro (as images)' : 'osu! argon (as images)'
   // two drawing steps plus one per downloaded file
   const total = 2 + Object.keys(argonFiles).length + (id === 'argon-pro' ? Object.keys(proFiles).length : 0)
   let done = 0

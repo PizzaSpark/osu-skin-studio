@@ -55,14 +55,14 @@ export function buildMix(library: Skin[], recipe: MixRecipe): { skin: Skin; repo
 
     let removed = 0
     for (const [k, f] of base.files) {
-      if (k === 'skin.ini') continue
+      if (k === 'skin.ini' || k === 'skininfo.json') continue // the base decides what kind of skin this is
       if (baseCat.of(f) === cat.id && files.get(k) === f) {
         files.delete(k)
         removed++
       }
     }
 
-    const incoming = [...src.files.values()].filter((f) => keyOf(f.path) !== 'skin.ini' && srcCat.of(f) === cat.id)
+    const incoming = [...src.files.values()].filter((f) => keyOf(f.path) !== 'skin.ini' && keyOf(f.path) !== 'skininfo.json' && srcCat.of(f) === cat.id)
     const fonts = fontPrefixes(srcDoc)
     const maniaRefs = maniaReferencedNames(srcDoc)
     // Find groups that clash (case-insensitively) with files that stay in the mix.

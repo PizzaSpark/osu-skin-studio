@@ -33,10 +33,16 @@ Live at https://osuskinstudio.vercel.app (Vercel project `seantidev/osuskinstudi
 
 ## osu! default skins
 
-lazer's **argon** and **argon pro** skins are drawn by the game's code, so lazer can't export them.
-"Add skin → osu! argon / argon pro" rebuilds them as a normal skin (`src/lib/argon.ts`): circles, sliders,
-cursor, spinner, judgements and mania notes are drawn with the sizes and colours from lazer's source, and
-the hitsounds and score font come from [ppy/osu-resources](https://github.com/ppy/osu-resources)
-(`src/assets/defaults/`), © ppy Pty Ltd, [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/).
-Catch fruit and some menu screens aren't rebuilt; lazer falls back to its classic look for those.
+"Add skin" offers three versions of lazer's argon skin:
 
+- **osu! argon / argon pro**: the real skin, saved the way lazer exports it: a `skin.ini` plus a
+  `skininfo.json` that names `ArgonSkin` / `ArgonProSkin`. lazer draws everything itself (filling
+  spinner, HUD and all). It still reads combo colours from `skin.ini` and uses any hitsounds in the
+  skin's files before argon's own. Images added to it are ignored. Skins exported from lazer this
+  way are recognised on import, and the preview shows them using the image rebuild below.
+- **osu! argon as images**: argon redrawn as normal image files (`src/lib/argon.ts`), so its parts can
+  be mixed into other skins or recoloured. Shapes, sizes and colours follow lazer's source.
+  Hitsounds and the score font come from [ppy/osu-resources](https://github.com/ppy/osu-resources)
+  (`src/assets/defaults/`), © ppy Pty Ltd, [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/).
+  Because lazer draws image skins the classic way, a few things differ from real argon: the spinner's
+  progress arcs brighten instead of growing, and catch fruit fall back to the classic look.

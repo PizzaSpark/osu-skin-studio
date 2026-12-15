@@ -18,6 +18,7 @@ import { useActive, useStore } from '@/lib/store'
 import { cn } from '@/lib/utils'
 import { Thumb } from './Thumb'
 import { RecolourDialog } from './RecolourDialog'
+import { LazerNote } from './LazerNote'
 import { ColumnColoursDialog } from './ColumnColoursDialog'
 
 export function AssetsPanel() {
@@ -49,6 +50,7 @@ export function AssetsPanel() {
   return (
     <div className="flex h-full min-h-0 gap-4">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
+        <LazerNote skin={skin} context="assets" />
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative min-w-48 flex-1">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />

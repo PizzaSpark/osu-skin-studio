@@ -16,6 +16,8 @@ import { renderStd, newStdState } from '@/preview/std'
 import { renderMania } from '@/preview/mania'
 import { renderCatch, newCatchState } from '@/preview/catch'
 import { Textures } from '@/preview/textures'
+import { lazerBase, type Skin } from '@/lib/skin'
+import { argonPreviewSkin } from '@/lib/argon'
 
 type Mode = 'osu' | 'mania' | 'catch'
 
@@ -51,8 +53,20 @@ export function Preview({ className = '' }: { className?: string }) {
     else setMode('osu')
   }, [map])
 
-  const tex = useMemo(() => new Textures(skin), [skin])
-  const cfg = useMemo(() => skinConfig(skin), [skin])
+  // lazer draws argon itself; preview it with the image rebuild plus the skin's own colours and sounds
+  const base = lazerBase(skin)
+  const [standIn, setStandIn] = useState<{ for: Skin; skin: Skin } | null>(null)
+  useEffect(() => {
+    if (!skin || (base !== 'argon' && base !== 'argon-pro')) return
+    let alive = true
+    argonPreviewSkin(skin, base).then((s) => alive && setStandIn({ for: skin, skin: s }))
+    return () => {
+      alive = false
+    }
+  }, [skin, base])
+  const drawn = base === 'argon' || base === 'argon-pro' ? (standIn && standIn.for === skin ? standIn.skin : undefined) : skin
+  const tex = useMemo(() => new Textures(drawn), [drawn])
+  const cfg = useMemo(() => skinConfig(drawn), [drawn])
   const bgBitmap = useRef<ImageBitmap | null>(null)
   useEffect(() => {
     bgBitmap.current = null

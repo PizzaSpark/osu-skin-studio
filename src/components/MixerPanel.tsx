@@ -14,6 +14,7 @@ import { buildMix, type MixRecipe } from '@/lib/mixer'
 import { useStore } from '@/lib/store'
 import type { Skin } from '@/lib/skin'
 import { cn } from '@/lib/utils'
+import { LazerNote } from './LazerNote'
 import { ElementThumb, SkinCover, Thumb } from './Thumb'
 
 const BASE = '__base__'
@@ -76,6 +77,7 @@ export function MixerPanel() {
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
+      <LazerNote skin={library.find((s) => s.id === baseId)} context="mixer" />
       <Card className="py-4">
         <CardContent className="flex flex-wrap items-end gap-4">
           <div className="space-y-1.5">
