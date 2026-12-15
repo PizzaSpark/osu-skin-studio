@@ -9,6 +9,7 @@ import { elementsOf } from '@/lib/elements'
 import { recolour } from '@/lib/image'
 import { demoStd, demoMania } from '@/lib/demo'
 import { toCatch, toMania } from '@/lib/beatmap'
+import { maniaResults, playOf } from '@/preview/results'
 
 const DIR = process.env.SKIN_TEST_DIR ?? 'D:/APPS/Games/osulazer/exports'
 const files = existsSync(DIR) ? readdirSync(DIR).filter((f) => f.endsWith('.osk')) : []
@@ -84,5 +85,24 @@ describe('demo map', () => {
     const c = toCatch(bm)
     expect(new Set(c.map((o) => o.kind))).toEqual(new Set(['fruit', 'droplet', 'tiny', 'banana']))
     expect(toMania(bm, 4).every((o) => (o.column ?? -1) >= 0 && (o.column ?? 9) < 4)).toBe(true)
+  })
+})
+
+describe('preview play', () => {
+  it('mixes in every result, breaks combo on a miss, and can be perfect', () => {
+    const bm = demoStd()
+    const mixed = playOf(bm, true)
+    expect(new Set(mixed.judged.map((j) => j.result))).toEqual(new Set(['great', 'ok', 'meh', 'miss']))
+    expect(mixed.judged.map((j) => j.time)).toEqual(mixed.judged.map((j) => j.time).sort((a, b) => a - b))
+    expect(mixed.dropped.size).toBeGreaterThan(0)
+    expect(mixed.combo.some((c) => c.broke && c.value === 0)).toBe(true)
+    expect(mixed.totals.at(-1)!.accuracy).toBeLessThan(1)
+
+    const perfect = playOf(bm, false)
+    expect(perfect.combo.at(-1)!.value).toBe(perfect.fullCombo)
+    expect(perfect.fullCombo).toBe(mixed.fullCombo)
+    expect(perfect.totals.at(-1)).toMatchObject({ accuracy: 1, health: 1 })
+
+    expect(new Set(maniaResults(demoMania(4)).values()).size).toBe(6)
   })
 })

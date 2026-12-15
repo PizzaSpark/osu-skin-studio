@@ -9,7 +9,7 @@ A browser-only editor for osu! (lazer) skins. Nothing is uploaded; skins live in
 - **Per-column mania colours**: recolour each column's note/hold/key images and rewrite `NoteImage{i}`, `KeyImage{i}D`… for that key count.
 - **Settings**: [General], [Colours], [Fonts] and every [Mania] section, plus a raw skin.ini editor. Comments, unknown keys and duplicate keys are preserved.
 - **Check**: missing images referenced by skin.ini (lazer draws nothing for those), missing mania key textures, missing font digits, case clashes. Broken mania references can be fixed in one click by falling back to the skin's default images.
-- **Live preview**: autoplay in osu!, osu!mania (any key count, using the [Mania] layout) and osu!catch, on a built-in demo map or your own `.osz`/`.osu` (with its music).
+- **Live preview**: autoplay in osu!, osu!mania (any key count, using the [Mania] layout) and osu!catch, on a built-in demo map or your own `.osz`/`.osu` (with its music). The osu! and mania play includes 100s, 50s and misses so every judgement shows; a switch turns it into a perfect play.
 - **Export** a new `.osk`.
 
 ## Develop

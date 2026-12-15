@@ -5,6 +5,7 @@
 import { pointAt, sliderProgress, type Beatmap, type HitObject, type Vec } from '@/lib/beatmap'
 import { clamp01, rgbStr, type Frame } from './common'
 import type { RGB } from './config'
+import { countUntil, healthAt, hitWindows, noise, playOf, type Judgement, type Play, type Result } from './results'
 import { cursorPos, geometry, preemptOf, toScreen, type Geo } from './std'
 import { drawTex, type Tex } from './textures'
 
@@ -26,6 +27,9 @@ const BLUE: RGB = [102, 204, 255]
 const BLUE0: RGB = [153, 221, 255]
 const GREEN: RGB = [136, 179, 0]
 const YELLOW: RGB = [255, 204, 34]
+const RED: RGB = [237, 17, 33]
+/** OsuColour.ForHitResult */
+const RESULT_COLOUR: Record<Result, RGB> = { great: BLUE, ok: GREEN, meh: YELLOW, miss: RED }
 const WHITE: RGB = [255, 255, 255]
 
 const TAU = Math.PI * 2
@@ -39,11 +43,6 @@ const lerp = (a: number, b: number, u: number) => a + (b - a) * u
 /** osu!framework's Darken: every channel divided by (1 + amount). */
 const darken = (c: RGB, a: number): RGB => [c[0] / (1 + a), c[1] / (1 + a), c[2] / (1 + a)]
 const mix = (a: RGB, b: RGB, u: number): RGB => [lerp(a[0], b[0], u), lerp(a[1], b[1], u), lerp(a[2], b[2], u)]
-/** Repeatable 0..1 noise, so seeking always shows the same frame. */
-const noise = (n: number) => {
-  const v = Math.sin(n * 127.1 + 311.7) * 43758.5453
-  return v - Math.floor(v)
-}
 
 function vgrad(c: Ctx, size: number, top: string, bottom: string) {
   const g = c.createLinearGradient(0, -size / 2, 0, size / 2)
@@ -120,19 +119,6 @@ interface SpinInfo {
   /** Turns per ms. */
   rate: number
 }
-interface Play {
-  /** When each object is judged: circles and slider heads on the beat, spinners at the end. */
-  judged: { time: number; o: HitObject; error: number }[]
-  /** Every moment the combo goes up. */
-  combo: number[]
-  presses: { key: number; from: number; to: number }[]
-  spins: Map<HitObject, SpinInfo>
-  first: number
-  last: number
-}
-
-const plays = new WeakMap<Beatmap, Play>()
-
 const range = (v: number, lo: number, mid: number, hi: number) => (v > 5 ? mid + ((hi - mid) * (v - 5)) / 5 : mid - ((mid - lo) * (5 - v)) / 5)
 
 function spinInfo(o: HitObject, od: number): SpinInfo {
@@ -144,34 +130,16 @@ function spinInfo(o: HitObject, od: number): SpinInfo {
   return { required, maxBonus: Math.max(0, possible - required - 2), rate: Math.max(1, required) / (dur * 0.6) }
 }
 
-function playOf(bm: Beatmap): Play {
-  let p = plays.get(bm)
-  if (p) return p
-  const objs = bm.objects
-  const first = objs[0]?.time ?? 0
-  const last = Math.max(first + 1, ...objs.map((o) => o.endTime))
-  const judged = objs.map((o, i) => ({ time: o.kind === 'spinner' ? o.endTime : o.time, o, error: (noise(i) - 0.5) * 18 })).sort((a, b) => a.time - b.time)
-  const combo: number[] = []
-  for (const o of objs) {
-    if (o.kind === 'slider') for (let i = 0; i <= o.slider!.repeats; i++) combo.push(o.time + i * o.slider!.spanDuration)
-    else combo.push(o.endTime)
-  }
-  combo.sort((a, b) => a - b)
-  p = {
-    judged,
-    combo,
-    presses: objs.map((o, i) => ({ key: i % 2, from: o.time, to: Math.max(o.endTime, o.time + 60) })),
-    spins: new Map(objs.filter((o) => o.kind === 'spinner').map((o) => [o, spinInfo(o, bm.od)])),
-    first,
-    last,
-  }
-  plays.set(bm, p)
-  return p
+const spins = new WeakMap<HitObject, SpinInfo>()
+function spinOf(o: HitObject, od: number): SpinInfo {
+  let info = spins.get(o)
+  if (!info) spins.set(o, (info = spinInfo(o, od)))
+  return info
 }
 
 /** Map times at the two ends of argon's song progress bar. */
 export function argonProgressRange(bm: Beatmap): [number, number] {
-  const p = playOf(bm)
+  const p = playOf(bm, false)
   return [p.first, p.last]
 }
 
@@ -230,8 +198,9 @@ function drawCirclePiece(f: Frame, x: number, y: number, u: number, col: RGB, nu
   })
 }
 
-function drawApproach(f: Frame, g: Geo, o: HitObject, preempt: number) {
+function drawApproach(f: Frame, g: Geo, o: HitObject, preempt: number, j: Judgement) {
   const { ctx, tex, t } = f
+  if (j.result !== 'miss' && j.error < 0 && t >= j.time) return
   if (t > o.time + 50 || t < o.time - preempt) return
   const u = clamp01((o.time - t) / preempt)
   const shown = 0.9 * clamp01((t - (o.time - preempt)) / Math.min(fadeInOf(preempt) * 2, preempt))
@@ -265,7 +234,7 @@ function headingAt(o: HitObject, at: number): number {
   return Math.atan2(b[1] - a[1], b[0] - a[0])
 }
 
-function drawSlider(f: Frame, g: Geo, bm: Beatmap, o: HitObject, preempt: number) {
+function drawSlider(f: Frame, g: Geo, bm: Beatmap, o: HitObject, preempt: number, droppedAt: number | undefined) {
   const { ctx, layer, t, W, H } = f
   const s = o.slider!
   const u = g.ck
@@ -358,8 +327,9 @@ function drawSlider(f: Frame, g: Geo, bm: Beatmap, o: HitObject, preempt: number
   // ArgonFollowCircle
   const ended = t - o.endTime
   const press = outQuint(clamp01((t - o.time) / 300))
-  const size = ended > 0 ? lerp(FOLLOW_AREA, 1, outQuint(clamp01(ended / 300))) : lerp(1, FOLLOW_AREA, press)
-  at(ctx, bx, by, u * size, press * (ended > 0 ? 1 - outQuint(clamp01(ended / 150)) : 1), () => {
+  const letGo = droppedAt === undefined ? -1 : t - droppedAt
+  const size = letGo >= 0 ? lerp(FOLLOW_AREA, FOLLOW_AREA * 1.2, outQuint(clamp01(letGo / 150))) : ended > 0 ? lerp(FOLLOW_AREA, 1, outQuint(clamp01(ended / 300))) : lerp(1, FOLLOW_AREA, press)
+  at(ctx, bx, by, u * size, press * (letGo >= 0 ? 1 - outQuint(clamp01(letGo / 150)) : ended > 0 ? 1 - outQuint(clamp01(ended / 150)) : 1), () => {
     ctx.globalCompositeOperation = 'lighter'
     const base = ctx.globalAlpha
     const fill = vgrad(ctx, D, rgbStr(col), rgbStr(darken(col, 0.5)))
@@ -417,7 +387,7 @@ function spinnerTicks(scale: number): OffscreenCanvas {
 
 function drawSpinner(f: Frame, g: Geo, bm: Beatmap, o: HitObject, preempt: number) {
   const { ctx, t } = f
-  const info = playOf(bm).spins.get(o)!
+  const info = spinOf(o, bm.od)
   const since = t - o.time
   const ended = t - o.endTime
   const fadeIn = fadeInOf(preempt)
@@ -544,39 +514,62 @@ function drawFollowPoints(f: Frame, g: Geo, bm: Beatmap, preempt: number) {
   }
 }
 
-/** ArgonJudgementPiece for a perfect hit. Argon pro leaves these out. */
-function drawJudgements(f: Frame, g: Geo, play: Play, part: 'rings' | 'text') {
+const RESULT_TEXT: Record<Result, string> = { great: 'GREAT', ok: 'OK', meh: 'MEH', miss: 'MISS' }
+/** Small rings, large rings and how far they fly, per result. */
+const EXPLOSION: Record<Result, [number, number, number]> = { great: [4, 4, 52], ok: [4, 0, 52 * 0.6], meh: [3, 0, 52 * 0.3], miss: [0, 0, 0] }
+
+/** ArgonJudgementPiece, plus ArgonJudgementPieceSliderTickMiss for dropped slider ends. */
+function drawJudgements(f: Frame, g: Geo, play: Play, part: 'rings' | 'text', pro: boolean) {
   const { ctx, t } = f
-  play.judged.forEach(({ time, o }, i) => {
+  play.judged.forEach(({ time, o, result }, i) => {
     const age = t - time
-    if (age < 0 || age > 1000) return
+    // argon pro shows nothing for a perfect hit
+    if (age < 0 || age > 1000 || (pro && result === 'great')) return
     const [x, y] = o.kind === 'spinner' ? toScreen(g, 256, 192) : toScreen(g, o.x, o.y)
     const fade = 1 - clamp01(age / 800)
+    const col = rgbStr(RESULT_COLOUR[result])
     if (part === 'text') {
-      at(ctx, x, y, g.ck * lerp(1, 1.2, outQuint(clamp01(age / 1800))), fade * outQuint(clamp01(age / 300)), () => {
+      const draw = () => {
         ctx.globalCompositeOperation = 'lighter'
         ctx.letterSpacing = '5px'
-        text(ctx, 'GREAT', 2.5, 0, 20, 700, rgbStr(BLUE))
-      })
+        text(ctx, RESULT_TEXT[result], 2.5, 0, 20, 700, col)
+      }
+      if (result === 'miss') {
+        // shrinks in, then falls and tips over
+        const fall = clamp01(age / 800) ** 5
+        at(ctx, x, y + 100 * fall * g.ck, g.ck * lerp(1.6, 1, clamp01(age / 100) ** 2), fade, draw, (40 * fall * Math.PI) / 180)
+      } else at(ctx, x, y, g.ck * lerp(1, 1.2, outQuint(clamp01(age / 1800))), fade * outQuint(clamp01(age / 300)), draw)
       return
     }
+    const [small, large, travel] = EXPLOSION[result]
     at(ctx, x, y, g.ck, fade * (1 - outQuint(clamp01(age / 1000))), () => {
       ctx.globalCompositeOperation = 'lighter'
-      for (let n = 0; n < 8; n++) {
+      for (let n = 0; n < small + large; n++) {
         const dir = noise(i * 16 + n) * TAU
-        const far = lerp(26, 52, noise(i * 16 + n + 8)) * lerp(0.3, 1, outQuint(clamp01(age / 600)))
+        const far = lerp(travel / 2, travel, noise(i * 16 + n + 8)) * lerp(0.3, 1, outQuint(clamp01(age / 600)))
         ctx.save()
         ctx.translate(Math.cos(dir) * far, Math.sin(dir) * far)
-        ring(ctx, n < 4 ? 9 : 14, 4, rgbStr(BLUE))
+        ring(ctx, n < small ? 9 : 14, 4, col)
         ctx.restore()
       }
     })
   })
+  if (part === 'rings') return
+  for (const o of play.dropped.keys()) {
+    const age = t - o.endTime
+    if (age < 0 || age > 600) continue
+    const [x, y] = toScreen(g, ...pointAt(o.slider!, o.slider!.repeats % 2))
+    at(ctx, x, y, g.ck * lerp(1.4, 1, outQuad(clamp01(age / 150))), 1 - age / 600, () => {
+      ctx.globalCompositeOperation = 'lighter'
+      disc(ctx, 12, rgbStr(RED))
+    })
+  }
 }
 
 function argonCursorPos(bm: Beatmap, play: Play, t: number): Vec {
-  for (const [o, info] of play.spins) {
-    if (t < o.time || t > o.endTime) continue
+  for (const { o } of play.judged) {
+    if (o.kind !== 'spinner' || t < o.time || t > o.endTime) continue
+    const info = spinOf(o, bm.od)
     const a = (t - o.time) * info.rate * TAU
     const r = 50 * clamp01((t - o.time) / 200)
     return [256 + Math.cos(a) * r, 192 + Math.sin(a) * r]
@@ -651,7 +644,7 @@ const advance = (ch: string) => (ch === '.' ? 4.5 : PITCH)
 const counterWidth = (s: string) => [...s].reduce((w, ch) => w + advance(ch), 0) + 2
 
 /** ArgonCounterTextComponent's digits: right-aligned text over a wireframe, 30 units tall from `y`. */
-function counter(f: Frame, value: string, template: string, right: number, y: number) {
+function counter(f: Frame, value: string, template: string, right: number, y: number, tint: RGB = WHITE) {
   const { ctx, tex } = f
   const eight = tex.get('score-8')
   const run = (s: string, each: (ch: string, cx: number) => void) => {
@@ -669,7 +662,7 @@ function counter(f: Frame, value: string, template: string, right: number, y: nu
     })
   run(value, (ch, cx) => {
     const g = tex.get(`score-${GLYPHS[ch] ?? ch}`)
-    if (g) drawTex(ctx, g, g.img, cx, y + 15, k)
+    if (g) drawTex(ctx, g, tex.tinted(g, tint), cx, y + 15, k)
   })
 }
 const label = (f: Frame, s: string, x: number, y: number) => text(f.ctx, s, x + 2.5, y + 1, 12, 700, rgbStr(BLUE0), 'left', 'top')
@@ -750,14 +743,31 @@ function healthBackground(k: number): OffscreenCanvas {
   return cv
 }
 
-function drawHealth(f: Frame, health: number, k: number) {
-  const { ctx } = f
+function drawHealth(f: Frame, play: Play, judged: number, k: number) {
+  const { ctx, t } = f
+  const health = healthAt(play, t)
   ctx.save()
   ctx.translate(50, 20)
   ctx.drawImage(healthBackground(k), 0, 0, 300, 50)
   ctx.globalCompositeOperation = 'lighter'
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'
+  // health lost to a miss glows red for half a second, then drains away
+  let m = judged - 1
+  while (m >= 0 && play.judged[m].result !== 'miss' && t - play.judged[m].time < 900) m--
+  const sinceMiss = m >= 0 && play.judged[m].result === 'miss' ? t - play.judged[m].time : Infinity
+  if (sinceMiss < 800) {
+    const lost = lerp(play.totals[m - 1]?.health ?? 1, health, outQuint(clamp01((sinceMiss - 500) / 300)))
+    if (lost > health) {
+      ctx.save()
+      ctx.shadowColor = 'rgb(253,0,0)'
+      ctx.shadowBlur = 24 * k
+      ctx.strokeStyle = sinceMiss < 100 ? 'rgb(255,147,147)' : 'rgb(255,93,93)'
+      ctx.lineWidth = 8
+      ctx.stroke(healthPath(lost).path)
+      ctx.restore()
+    }
+  }
   const { path, tip } = healthPath(health)
   ctx.strokeStyle = 'rgba(126,215,253,0.16)'
   for (const r of [7, 6, 5]) {
@@ -778,7 +788,7 @@ function drawHealth(f: Frame, health: number, k: number) {
 /** BarHitErrorMeter on the left edge (mirrored by the caller for the right one). */
 function drawHitError(f: Frame, play: Play, od: number) {
   const { ctx, t } = f
-  const meh = 200 - 10 * od
+  const { great, ok, meh } = hitWindows(od)
   ctx.save()
   ctx.translate(2 + 8 + 7, 384)
   const bar = (window: number, col: RGB, fade: boolean) => {
@@ -794,16 +804,16 @@ function drawHitError(f: Frame, play: Play, od: number) {
     ctx.fillRect(-1, -h, 2, h * 2)
   }
   bar(meh, YELLOW, true)
-  bar(140 - 8 * od, GREEN, false)
-  bar(80 - 6 * od, BLUE, false)
+  bar(ok, GREEN, false)
+  bar(great, BLUE, false)
   disc(ctx, 8, rgbStr(BLUE))
   let average = 0
   let shown = 0
   ctx.save()
   ctx.globalCompositeOperation = 'lighter'
-  for (const { time, o, error } of play.judged) {
+  for (const { time, o, error, result } of play.judged) {
     if (time > t) break
-    if (o.kind === 'spinner') continue
+    if (o.kind === 'spinner' || result === 'miss') continue
     const was = average
     average = average * 0.9 + error * 0.1
     shown = lerp(was, average, outQuint(clamp01((t - time) / 800)))
@@ -811,7 +821,7 @@ function drawHitError(f: Frame, play: Play, od: number) {
     if (age > 5100) continue
     const u = clamp01((age - 100) / 5000)
     const w = 14 * outQuint(clamp01(age / 100)) * (1 - u ** 5)
-    ctx.fillStyle = rgbStr(BLUE, 0.6 * (1 - u))
+    ctx.fillStyle = rgbStr(RESULT_COLOUR[result], 0.6 * (1 - u))
     ctx.beginPath()
     ctx.roundRect(-w / 2, (error / meh) * 100 - 2, w, 4, 2)
     ctx.fill()
@@ -835,17 +845,18 @@ function drawHud(f: Frame, bm: Beatmap, play: Play) {
   ctx.save()
   ctx.scale(k, k)
 
-  let judged = 0
-  while (judged < play.judged.length && play.judged[judged].time <= t) judged++
-  let combo = 0
-  while (combo < play.combo.length && play.combo[combo] <= t) combo++
-  const accuracyPart = judged / Math.max(1, play.judged.length)
-  const comboPart = (combo / Math.max(1, play.combo.length)) ** 1.5
+  const judged = countUntil(play.judged, t)
+  const combos = countUntil(play.combo, t)
+  const combo = combos ? play.combo[combos - 1] : { time: 0, value: 0, broke: false }
+  // lazer's standardised score: half combo, half accuracy, out of a million
+  const scoreAt = (n: number) => {
+    const s = play.totals[n - 1]
+    return s ? (5e5 * (s.best / play.fullCombo) ** 1.5 * s.accuracy + 5e5 * s.accuracy ** 5) * (n / play.judged.length) : 0
+  }
   // counters roll to their new value over 250ms
-  const lastHit = judged ? play.judged[judged - 1].time : 0
-  const before = ((judged - 1) / Math.max(1, play.judged.length)) * 1e6
-  const now = 5e5 * comboPart + 5e5 * accuracyPart
-  const score = Math.round(judged ? lerp(Math.min(before, now), now, outQuint(clamp01((t - lastHit) / 250))) : 0)
+  const rolled = judged ? outQuint(clamp01((t - play.judged[judged - 1].time) / 250)) : 1
+  const score = Math.round(lerp(scoreAt(judged - 1), scoreAt(judged), rolled))
+  const accuracy = (100 * lerp(play.totals[judged - 2]?.accuracy ?? 1, play.totals[judged - 1]?.accuracy ?? 1, rolled)).toFixed(2).split('.')
 
   // top left: two wedges, score, health
   wedge(ctx, -50, 15)
@@ -853,7 +864,7 @@ function drawHud(f: Frame, bm: Beatmap, play: Play) {
   counter(f, String(score), '#'.repeat(Math.max(6, String(score).length)), 250, 50)
   ctx.fillStyle = '#fff'
   ctx.fillRect(0, 28.5, 45, 3)
-  drawHealth(f, t < play.first ? 1 : 0.94 + 0.06 * Math.cos((t - play.first) / 900), k)
+  drawHealth(f, play, judged, k)
 
   // top right: accuracy (small decimals) and pp
   const right = w - 20
@@ -863,13 +874,13 @@ function drawHud(f: Frame, bm: Beatmap, play: Play) {
   ctx.save()
   ctx.translate(right - CELL, 34)
   ctx.scale(0.5, 0.5)
-  counter(f, '.00', '.##', 0, 0)
+  counter(f, `.${accuracy[1]}`, '.##', 0, 0)
   ctx.restore()
-  counter(f, '100', '###', accLeft + counterWidth('100'), 32)
+  counter(f, accuracy[0], '###', accLeft + counterWidth('100'), 32)
   ctx.save()
   ctx.translate(right, 72)
   ctx.scale(0.8, 0.8)
-  const pp = String(Math.round(100 * accuracyPart))
+  const pp = String(Math.round(score / 1e4))
   label(f, 'PP', -counterWidth('###'), 0)
   counter(f, pp, '###', 0, 12)
   ctx.restore()
@@ -879,11 +890,15 @@ function drawHud(f: Frame, bm: Beatmap, play: Play) {
   ctx.translate(36, 768 - 66 - 42 * 1.3)
   ctx.scale(1.3, 1.3)
   label(f, 'COMBO', 0, 0)
-  const bump = combo ? 1 + 0.1 * (1 - outQuint(clamp01((t - play.combo[combo - 1]) / 500))) : 1
+  const age = t - combo.time
+  const bump = !combos ? 1 : 1 + (combo.value ? 0.1 * (1 - outQuint(clamp01(age / 500))) : -0.2 * (1 - outQuint(clamp01(age / 2000))))
   ctx.translate(0, 12)
   ctx.scale(bump, bump)
-  const comboText = `${combo}x`
-  counter(f, comboText, '#'.repeat(comboText.length), counterWidth(comboText), 0)
+  // a break counts down to zero and flashes red
+  const from = combo.broke ? (play.combo[combos - 2]?.value ?? 0) : combo.value
+  const comboText = `${Math.round(lerp(from, combo.value, outQuint(clamp01(age / 250))))}x`
+  const flash = combo.broke ? 1 - outQuint(clamp01(age / 2000)) : 0
+  counter(f, comboText, '#'.repeat(comboText.length), counterWidth(comboText), 0, flash > 0.01 ? mix(WHITE, [255, 0, 0], Math.round(flash * 10) / 10) : WHITE)
   ctx.restore()
 
   // bottom right: ArgonKeyCounterDisplay (B3 is smoke, which autoplay never uses)
@@ -939,28 +954,31 @@ function drawHud(f: Frame, bm: Beatmap, play: Play) {
 
 // ---------- frame ----------
 
-export function renderArgonStd(f: Frame, bm: Beatmap, pro: boolean) {
+export function renderArgonStd(f: Frame, bm: Beatmap, pro: boolean, mixed: boolean) {
   const { t } = f
   const g = geometry(f.W, f.H, bm.cs)
   const preempt = preemptOf(bm.ar)
   const fadeIn = fadeInOf(preempt)
-  const play = playOf(bm)
+  const play = playOf(bm, mixed)
 
   drawFollowPoints(f, g, bm, preempt)
-  if (!pro) drawJudgements(f, g, play, 'rings')
+  drawJudgements(f, g, play, 'rings', pro)
 
   const visible = bm.objects.filter((o) => t >= o.time - preempt && t <= o.endTime + 800)
   for (const o of visible) if (o.kind === 'spinner') drawSpinner(f, g, bm, o, preempt)
   for (let i = visible.length - 1; i >= 0; i--) {
     const o = visible[i]
-    if (o.kind === 'slider') drawSlider(f, g, bm, o, preempt)
+    if (o.kind === 'slider') drawSlider(f, g, bm, o, preempt, play.dropped.get(o))
     else if (o.kind === 'circle') {
       const [x, y] = toScreen(g, o.x, o.y)
-      drawCirclePiece(f, x, y, g.ck, accentOf(f, o), o.comboNumber, true, clamp01((t - (o.time - preempt)) / fadeIn), t - o.time)
+      const j = play.of.get(o)!
+      const missed = j.result === 'miss'
+      const alpha = clamp01((t - (o.time - preempt)) / fadeIn) * (missed ? 1 - clamp01((t - j.time) / 100) : 1)
+      drawCirclePiece(f, x, y, g.ck, accentOf(f, o), o.comboNumber, true, alpha, missed ? -1 : t - j.time)
     }
   }
-  if (!pro) drawJudgements(f, g, play, 'text')
-  for (let i = visible.length - 1; i >= 0; i--) if (visible[i].kind !== 'spinner') drawApproach(f, g, visible[i], preempt)
+  drawJudgements(f, g, play, 'text', pro)
+  for (let i = visible.length - 1; i >= 0; i--) if (visible[i].kind !== 'spinner') drawApproach(f, g, visible[i], preempt, play.of.get(visible[i])!)
 
   drawHud(f, bm, play)
   drawCursor(f, g, bm, play)

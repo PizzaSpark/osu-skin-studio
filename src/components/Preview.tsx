@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Slider } from '@/components/ui/slider'
+import { Switch } from '@/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { difficultyLabel, fromOszText, loadOsz, parseOsu, toCatch, toMania, type Beatmap } from '@/lib/beatmap'
 import { demoMania, demoStd } from '@/lib/demo'
@@ -33,6 +34,7 @@ export function Preview({ className = '' }: { className?: string }) {
   const [playing, setPlaying] = useState(true)
   const [map, setMap] = useState<Beatmap | null>(null)
   const [muted, setMuted] = useState(false)
+  const [mixed, setMixed] = useState(true)
   const [scrollMs, setScrollMs] = useState(520)
   // The seek bar is written straight to the DOM every frame (no React re-render), so it glides.
   const barRef = useRef<HTMLDivElement>(null)
@@ -172,16 +174,16 @@ export function Preview({ className = '' }: { className?: string }) {
       ctx.globalCompositeOperation = 'source-over'
       background(f, bgBitmap.current, mode === 'mania' ? 0.85 : 0.72)
       if (waiting) return
-      if (content.std && argon) renderArgonStd(f, content.std, argon === 'argon-pro')
-      else if (content.std) renderStd(f, content.std, std)
-      else if (content.mania) renderMania(f, content.mania, { keys, scrollMs })
+      if (content.std && argon) renderArgonStd(f, content.std, argon === 'argon-pro', mixed)
+      else if (content.std) renderStd(f, content.std, std, mixed)
+      else if (content.mania) renderMania(f, content.mania, { keys, scrollMs, mixed })
       else if (content.catch) renderCatch(f, content.catch, bm.cs, bm.ar, ctch)
       const p = Math.max(0, Math.min(1, (t - start) / Math.max(1, end - start)))
       if (barRef.current) barRef.current.style.transform = `scaleX(${p})`
     }
     raf = requestAnimationFrame(loop)
     return () => cancelAnimationFrame(raf)
-  }, [tex, cfg, content, keys, scrollMs, playing, start, end, mode, bm, argon, waiting])
+  }, [tex, cfg, content, keys, scrollMs, playing, start, end, mode, bm, argon, waiting, mixed])
 
   async function onFile(file: File) {
     try {
@@ -318,6 +320,12 @@ export function Preview({ className = '' }: { className?: string }) {
         <Button size="sm" variant="outline" onClick={() => fileRef.current?.click()}>
           <Upload /> Load .osz / .osu
         </Button>
+        {mode !== 'catch' && (
+          <label className="flex cursor-pointer items-center gap-2 text-foreground">
+            <Switch checked={mixed} onCheckedChange={setMixed} />
+            Show 100s, 50s and misses
+          </label>
+        )}
         {map ? (
           <>
             <span className="truncate">

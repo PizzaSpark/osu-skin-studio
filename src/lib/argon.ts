@@ -187,15 +187,29 @@ async function drawOsu(pro: boolean): Promise<Record<string, Uint8Array>> {
 
   // judgements (ArgonJudgementPiece colours): argon pro shows nothing for a perfect hit
   const judge = (label: string, colour: string) =>
-    png(110, 30, (c) => {
+    png(170, 30, (c) => {
       c.letterSpacing = '5px'
-      text(c, label, 57.5, 16, 20, 700, colour)
+      text(c, label, 87.5, 16, 20, 700, colour)
     })
   for (const n of ['hit300', 'hit300k', 'hit300g']) out[`${n}@2x.png`] = pro ? png(1, 1, () => {}) : judge('GREAT', '#66CCFF')
-  out['hit100@2x.png'] = judge('OK', '#B3D944')
-  out['hit100k@2x.png'] = judge('OK', '#B3D944')
+  out['hit100@2x.png'] = judge('OK', '#88B300')
+  out['hit100k@2x.png'] = judge('OK', '#88B300')
   out['hit50@2x.png'] = judge('MEH', '#FFCC22')
   out['hit0@2x.png'] = judge('MISS', '#ED1121')
+  const mania: [string, string, string][] = [
+    ['300g', 'PERFECT', '#99EEFF'],
+    ['300', 'GREAT', '#66CCFF'],
+    ['200', 'GOOD', '#B3D944'],
+    ['100', 'OK', '#88B300'],
+    ['50', 'MEH', '#FFCC22'],
+    ['0', 'MISS', '#ED1121'],
+  ]
+  for (const [n, label, colour] of mania) out[`mania-hit${n}@2x.png`] = pro && n.startsWith('300')
+      ? png(1, 1, () => {})
+      : png(260, 40, (c) => {
+          c.letterSpacing = '10px'
+          text(c, label, 135, 21, 28, 400, colour)
+        })
 
   // spinner, mapped onto lazer's legacy "new style" layers (LegacyNewStyleSpinner), bottom to top:
   //   spinner-glow    fades in with spin progress (tinted blue, additive) -> argon's progress arcs
@@ -439,7 +453,7 @@ export async function argonPreviewSkin(skin: Skin, base: 'argon' | 'argon-pro', 
 /** Build the argon (or argon pro) skin as regular files. */
 export async function buildArgon(id: 'argon' | 'argon-pro', onProgress?: (fraction: number, detail: string) => void, sounds = true): Promise<Skin> {
   try {
-    await document.fonts.load('700 52px Torus')
+    await Promise.all(['400', '700'].map((w) => document.fonts.load(`${w} 52px Torus`)))
   } catch {
     // falls back to Outfit
   }

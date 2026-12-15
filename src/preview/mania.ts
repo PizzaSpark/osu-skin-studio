@@ -4,12 +4,15 @@ import type { HitObject } from '@/lib/beatmap'
 import type { RGBA } from '@/lib/ini'
 import { maniaLayout, partChain, type ManiaLayout } from '@/lib/mania'
 import { clamp01, drawDigits, frameAt, rgbStr, type Frame } from './common'
+import { MANIA_MISS_MS, maniaResults, type ManiaResult } from './results'
 import { drawTex, type Tex } from './textures'
 
 export interface ManiaOptions {
   keys: number
   /** ms for a note to travel from the top of the screen to the hit position */
   scrollMs: number
+  /** Include 300s, 200s, 100s, 50s and misses instead of a perfect play. */
+  mixed: boolean
 }
 
 const layoutCache = new WeakMap<object, Map<number, ManiaLayout>>()
@@ -36,6 +39,8 @@ export function renderMania(f: Frame, objects: HitObject[], opt: ManiaOptions) {
   const keys = opt.keys
   const m = H / 480
   const k = H / 768
+  const results = opt.mixed ? maniaResults(objects) : undefined
+  const missed = (o: HitObject) => results?.get(o) === 'Hit0'
 
   // column x positions (stage centred, like lazer)
   const widths = L.columnWidth.map((w) => w * m)
@@ -55,7 +60,7 @@ export function renderMania(f: Frame, objects: HitObject[], opt: ManiaOptions) {
   const pressed: { on: boolean; since: number; release: number }[] = Array.from({ length: keys }, () => ({ on: false, since: -1e9, release: -1e9 }))
   for (const o of objects) {
     const c = o.column ?? 0
-    if (c >= keys) continue
+    if (c >= keys || missed(o)) continue
     const end = o.kind === 'hold' ? o.endTime : o.time + 70
     if (o.time <= t) {
       if (t <= end) pressed[c] = { on: true, since: o.time, release: end }
@@ -182,7 +187,8 @@ export function renderMania(f: Frame, objects: HitObject[], opt: ManiaOptions) {
       if (head) drawTex(ctx, head, head.img, colX[c], headY, k, { ox: 0, oy: 1, sx: widths[c] / (head.w * k), sy: noteH(head, c) / (head.h * k) })
       else noteFallback(ctx, colX[c], headY, widths[c], m)
     } else {
-      if (t > o.time || yStart < top || yStart > H + 50) continue
+      // missed notes carry on past the line
+      if ((t > o.time && !missed(o)) || yStart < top || yStart > H + 50) continue
       const nt = frameAt(tex.frames(partChain(L.section, 'note', c, keys)[0]), t, 12)
       if (nt) {
         const sx = widths[c] / (nt.w * k)
@@ -198,7 +204,7 @@ export function renderMania(f: Frame, objects: HitObject[], opt: ManiaOptions) {
   const lightL = tex.frames(L.lightingL)
   for (const o of objects) {
     const c = o.column ?? 0
-    if (c >= keys || t < o.time) continue
+    if (c >= keys || t < o.time || missed(o)) continue
     const holding = o.kind === 'hold' && t <= o.endTime
     const since = holding ? t - o.time : t - (o.kind === 'hold' ? o.endTime : o.time)
     const frames = holding && lightL.length ? lightL : lightN
@@ -216,17 +222,26 @@ export function renderMania(f: Frame, objects: HitObject[], opt: ManiaOptions) {
 
   // judgement
   let lastHit = -1
-  let combo = 0
-  for (const o of objects) {
-    const e = o.kind === 'hold' ? o.endTime : o.time
-    if (o.time <= t) lastHit = Math.max(lastHit, o.time)
-    if (e <= t) {
-      lastHit = Math.max(lastHit, e)
-      combo++
-    }
+  let last: ManiaResult = 'Hit300g'
+  let lastBreak = -1
+  const judge = (time: number, r: ManiaResult) => {
+    if (time < lastHit || (time === lastHit && r === 'Hit300g')) return
+    lastHit = time
+    last = r
   }
+  const finished: number[] = []
+  for (const o of objects) {
+    const r = results?.get(o) ?? 'Hit300g'
+    const e = r === 'Hit0' ? o.time + MANIA_MISS_MS : o.kind === 'hold' ? o.endTime : o.time
+    if (o.kind === 'hold' && o.time <= t) judge(o.time, r)
+    if (e > t) continue
+    judge(e, r)
+    if (r === 'Hit0') lastBreak = Math.max(lastBreak, e)
+    else finished.push(e)
+  }
+  const combo = finished.filter((e) => e > lastBreak).length
   if (lastHit >= 0 && t - lastHit < 400) {
-    const j = frameAt(tex.frames(L.hit.Hit300g), t - lastHit, 20, false) ?? tex.get(L.hit.Hit300)
+    const j = frameAt(tex.frames(L.hit[last]), t - lastHit, 20, false) ?? (last === 'Hit300g' ? tex.get(L.hit.Hit300) : undefined)
     const u = (t - lastHit) / 400
     if (j) drawTex(ctx, j, j.img, x0 + stageW / 2, L.scorePosition * m, k, { alpha: u > 0.7 ? 1 - (u - 0.7) / 0.3 : 1, sx: 1 + 0.15 * (1 - Math.min(1, u * 5)), sy: 1 + 0.15 * (1 - Math.min(1, u * 5)) })
   }

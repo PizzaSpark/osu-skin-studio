@@ -3,6 +3,7 @@
 import { pointAt, sliderProgress, type Beatmap, type HitObject, type Vec } from '@/lib/beatmap'
 import { clamp01, drawDigits, frameAt, rgbStr, shade, type Frame } from './common'
 import type { RGB } from './config'
+import { countUntil, healthAt, noise, playOf, type Play, type Result } from './results'
 import { drawTex } from './textures'
 
 export function preemptOf(ar: number) {
@@ -140,7 +141,7 @@ function dirAt(o: HitObject, progress: number): number {
   return Math.atan2(b[1] - a[1], b[0] - a[0])
 }
 
-function drawSlider(f: Frame, g: Geo, bm: Beatmap, o: HitObject, preempt: number, fadeIn: number) {
+function drawSlider(f: Frame, g: Geo, bm: Beatmap, o: HitObject, preempt: number, fadeIn: number, droppedAt = Infinity) {
   const { ctx, tex, t, cfg } = f
   const s = o.slider!
   const appear = clamp01((t - (o.time - preempt)) / fadeIn)
@@ -240,7 +241,7 @@ function drawSlider(f: Frame, g: Geo, bm: Beatmap, o: HitObject, preempt: number
     }
     const follow = frameAt(tex.frames('sliderfollowcircle'), t - o.time, 30)
     const grow = Math.min(1, (t - o.time) / 180)
-    if (follow) drawTex(ctx, follow, follow.img, bx, by, g.ck * (0.5 + 0.5 * grow), { alpha: grow })
+    if (follow && t < droppedAt) drawTex(ctx, follow, follow.img, bx, by, g.ck * (0.5 + 0.5 * grow), { alpha: grow })
   }
   // approach circle
   if (t < o.time) drawApproach(f, g, bm, o, preempt, appear)
@@ -368,19 +369,44 @@ function drawFollowPoints(f: Frame, g: Geo, bm: Beatmap, preempt: number) {
   }
 }
 
-function drawJudgements(f: Frame, g: Geo, bm: Beatmap) {
+const RESULT_IMAGE: Record<Result, string> = { great: 'hit300', ok: 'hit100', meh: 'hit50', miss: 'hit0' }
+
+/** Scale of a still judgement image over time (LegacyJudgementPieceOld). */
+function judgementScale(age: number): number {
+  if (age < 96) return 0.6 + (0.5 * age) / 96
+  if (age < 120) return 1.1
+  if (age < 144) return 1.1 - (0.2 * (age - 120)) / 24
+  return Math.min(1, 0.95 + (0.05 * (age - 144)) / 24)
+}
+
+function drawJudgements(f: Frame, g: Geo, play: Play) {
   const { ctx, tex, t } = f
-  for (const o of bm.objects) {
-    const end = o.endTime
-    if (t < end || t > end + 700) continue
-    const pos: Vec =
-      o.kind === 'slider' ? pointAt(o.slider!, o.slider!.repeats % 2 === 1 ? 1 : 0) : o.kind === 'spinner' ? [256, 192] : [o.x, o.y]
-    const frames = tex.frames('hit300')
-    const j = frameAt(frames, t - end, 30, false)
+  const alphaAt = (age: number) => clamp01(age / 120) * (1 - clamp01((age - 500) / 600))
+  play.judged.forEach(({ time, o, result }, i) => {
+    const age = t - time
+    if (age < 0 || age > 1100) return
+    const frames = tex.frames(RESULT_IMAGE[result])
+    const j = frameAt(frames, age, 60, false)
+    if (!j) return
+    const [x, y] = o.kind === 'spinner' ? toScreen(g, 256, 192) : toScreen(g, o.x, o.y)
+    const alpha = alphaAt(age)
+    // animated judgements play as they are, still ones get lazer's motion
+    if (frames.length > 1) drawTex(ctx, j, j.img, x, y, g.ck, { alpha })
+    else if (result === 'miss') {
+      const fall = (age / 1100) ** 2
+      const tilt = ((noise(i) - 0.5) * 17.2 * Math.PI) / 180
+      const rot = age < 120 ? (tilt * age) / 120 : tilt * (1 + ((age - 120) / 980) ** 2)
+      drawTex(ctx, j, j.img, x, y + (80 * fall - 5) * g.ck, g.ck * (1.6 - 0.6 * clamp01(age / 100) ** 2), { alpha, rot })
+    } else drawTex(ctx, j, j.img, x, y, g.ck * judgementScale(age), { alpha })
+  })
+  // lazer shows this one only if the skin has it
+  for (const o of play.dropped.keys()) {
+    const age = t - o.endTime
+    if (age < 0 || age > 850) continue
+    const j = frameAt(tex.frames('sliderendmiss'), age, 60, false)
     if (!j) continue
-    const u = (t - end) / 700
-    const [x, y] = toScreen(g, pos[0], pos[1])
-    drawTex(ctx, j, j.img, x, y, g.ck * (frames.length > 1 ? 1 : 0.9 + 0.1 * Math.min(1, u * 8)), { alpha: u > 0.6 ? 1 - (u - 0.6) / 0.4 : 1 })
+    const [x, y] = toScreen(g, ...pointAt(o.slider!, o.slider!.repeats % 2))
+    drawTex(ctx, j, j.img, x, y, g.ck * (1.2 - 0.2 * clamp01(age / 100) ** 2), { alpha: clamp01(age / 120) * (1 - clamp01((age - 250) / 600)) })
   }
 }
 
@@ -427,11 +453,12 @@ export function drawHud(f: Frame, score: number, combo: number, health = 1) {
   if (combo > 0) drawDigits(f, `${combo}x`, cfg.comboPrefix, cfg.comboOverlap, 8 * k, H - 32 * k, k * 1.28, 'left')
 }
 
-export function renderStd(f: Frame, bm: Beatmap, st: StdState) {
+export function renderStd(f: Frame, bm: Beatmap, st: StdState, mixed: boolean) {
   const { ctx, t } = f
   const g = geometry(f.W, f.H, bm.cs)
   const preempt = preemptOf(bm.ar)
   const fadeIn = Math.min(400, preempt * 0.66)
+  const play = playOf(bm, mixed)
 
   drawFollowPoints(f, g, bm, preempt)
 
@@ -442,23 +469,27 @@ export function renderStd(f: Frame, bm: Beatmap, st: StdState) {
   }
   for (let i = visible.length - 1; i >= 0; i--) {
     const o = visible[i]
-    if (o.kind === 'slider') drawSlider(f, g, bm, o, preempt, fadeIn)
+    if (o.kind === 'slider') drawSlider(f, g, bm, o, preempt, fadeIn, play.dropped.get(o))
     else if (o.kind === 'circle') {
-      if (t < o.time) {
+      const { time, result } = play.of.get(o)!
+      if (t < time) {
         const a = clamp01((t - (o.time - preempt)) / fadeIn)
         drawCircle(f, g, bm, o, o.x, o.y, a, 1, false, true)
-        drawApproach(f, g, bm, o, preempt, a)
-      } else if (t < o.time + 240) {
-        const u = (t - o.time) / 240
+        if (t < o.time) drawApproach(f, g, bm, o, preempt, a)
+      } else if (result === 'miss') {
+        if (t < time + 100) drawCircle(f, g, bm, o, o.x, o.y, 1 - (t - time) / 100, 1, false, true)
+      } else if (t < time + 240) {
+        const u = (t - time) / 240
         drawCircle(f, g, bm, o, o.x, o.y, 1 - u, 1 + 0.4 * u, false, false)
       }
     }
   }
-  drawJudgements(f, g, bm)
+  drawJudgements(f, g, play)
 
-  let combo = 0
-  for (const o of bm.objects) if (o.endTime <= t) combo += o.kind === 'slider' ? 1 + o.slider!.repeats : 1
-  drawHud(f, combo * 300 + combo * combo * 12, combo, 0.6 + 0.4 * Math.abs(Math.sin(t / 4000)))
+  const combo = play.combo[countUntil(play.combo, t) - 1]?.value ?? 0
+  const points = play.totals[countUntil(play.judged, t) - 1]?.points ?? 0
+  // sways a little so the bar's fill can be seen moving
+  drawHud(f, points, combo, healthAt(play, t) * (0.6 + 0.4 * Math.abs(Math.sin(t / 4000))))
   drawCursor(f, g, bm, st)
   void ctx
 }
