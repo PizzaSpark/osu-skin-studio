@@ -186,31 +186,62 @@ async function drawOsu(): Promise<Record<string, Uint8Array>> {
   out['hit50@2x.png'] = await judge('MEH', '#FFCC22')
   out['hit0@2x.png'] = await judge('MISS', '#ED1121')
 
-  // spinner (new legacy style), sized for SPRITE_SCALE 0.625
+  // spinner, mapped onto lazer's legacy "new style" layers (LegacyNewStyleSpinner):
+  //   spinner-glow   fades in with spin progress (tinted blue, additive) -> argon's progress arcs
+  //   spinner-bottom turns at a third of the spin                     -> disc, pink edge, ring arcs
+  //   spinner-top    turns with the spin                              -> argon's 25 ticks
+  //   spinner-middle2 turns with the spin                             -> centre rings
   const SP = 512
+  const SC = SP / 2
+  const RAD = SC - 14
+  const arc = (c: Ctx, r: number, centreDeg: number, spanFrac: number, width: number, stroke: string) => {
+    const half = spanFrac * Math.PI
+    const mid = (centreDeg * Math.PI) / 180
+    c.beginPath()
+    c.arc(SC, SC, r, mid - half, mid + half)
+    c.lineWidth = width
+    c.lineCap = 'round'
+    c.strokeStyle = stroke
+    c.stroke()
+  }
   out['spinner-bottom@2x.png'] = await png(SP, SP, (c) => {
-    disc(c, SP / 2, SP / 2, SP - 8, 'rgba(20,20,26,0.55)')
-    ring(c, SP / 2, SP / 2, SP - 8, 3, 'rgba(255,255,255,0.12)')
+    c.shadowColor = 'rgba(252,97,143,0.9)'
+    c.shadowBlur = 24
+    disc(c, SC, SC, RAD * 2, 'rgba(14,14,18,0.92)')
+    c.shadowBlur = 0
+    // ArgonSpinnerRingArc: thin white arcs over 31% of the circle, top and bottom
+    arc(c, RAD - 6, -90, 0.31, 5, '#fff')
+    arc(c, RAD - 6, 90, 0.31, 5, '#fff')
+    // (argon's grey progress-arc backgrounds are left out: this layer turns, so they'd drift off the glow)
+  })
+  out['spinner-glow@2x.png'] = await png(SP, SP, (c) => {
+    c.shadowColor = 'rgba(255,255,255,0.9)'
+    c.shadowBlur = 18
+    arc(c, RAD - 22, 0, 0.15, 26, '#fff')
+    arc(c, RAD - 22, 180, 0.15, 26, '#fff')
   })
   out['spinner-top@2x.png'] = await png(SP, SP, (c) => {
-    ring(c, SP / 2, SP / 2, SP - 40, 10, '#fff')
-    c.strokeStyle = 'rgba(255,255,255,0.75)'
-    c.lineWidth = 5
-    c.lineCap = 'round'
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2
-      const r0 = SP / 2 - 48
-      const r1 = SP / 2 - 64
-      c.beginPath()
-      c.moveTo(SP / 2 + Math.cos(a) * r0, SP / 2 + Math.sin(a) * r0)
-      c.lineTo(SP / 2 + Math.cos(a) * r1, SP / 2 + Math.sin(a) * r1)
+    // ArgonSpinnerTicks: 25 rounded outlines, 30x5
+    const n = 25
+    for (let i = 0; i < n; i++) {
+      c.save()
+      c.translate(SC, SC)
+      c.rotate((-(i / n) * 360 - 120) * (Math.PI / 180))
+      roundRect(c, RAD * 0.52, -5, 46, 10, 5)
+      c.lineWidth = 3
+      c.strokeStyle = '#fff'
+      c.shadowColor = 'rgba(255,255,255,0.2)'
+      c.shadowBlur = 12
       c.stroke()
+      c.restore()
     }
   })
-  out['spinner-middle2@2x.png'] = await png(48, 48, (c) => disc(c, 24, 24, 26, '#fff'))
+  out['spinner-middle2@2x.png'] = await png(120, 120, (c) => {
+    ring(c, 60, 60, 80, 12, '#fff')
+    ring(c, 60, 60, 100, 3, 'rgba(255,255,255,0.8)')
+  })
   out['spinner-middle@2x.png'] = await png(1, 1, () => {})
-  out['spinner-glow@2x.png'] = await png(1, 1, () => {})
-  out['spinner-approachcircle@2x.png'] = await png(SP, SP, (c) => ring(c, SP / 2, SP / 2, SP, 6, '#fff'))
+  out['spinner-approachcircle@2x.png'] = await png(1, 1, () => {})
   out['spinner-spin@2x.png'] = await png(160, 40, (c) => text(c, 'SPIN', 80, 21, 28, 700, '#fff'))
   out['spinner-clear@2x.png'] = await png(200, 40, (c) => text(c, 'CLEAR', 100, 21, 28, 700, '#fff'))
 
@@ -296,7 +327,7 @@ function skinIni(name: string): string {
   return (
     `[General]\r\nName: ${name}\r\nAuthor: team osu! (rebuilt by osu! skin studio)\r\nVersion: latest\r\nCursorCentre: 1\r\nCursorExpand: 1\r\nCursorRotate: 0\r\nAllowSliderBallTint: 1\r\nSliderBallFlip: 1\r\nHitCircleOverlayAboveNumber: 1\r\n\r\n` +
     `[Colours]\r\n${combos}\r\nSliderBorder: 255,255,255\r\nSliderTrackOverride: 28,28,34\r\nSpinnerBackground: 20,20,26\r\nSongSelectActiveText: 255,255,255\r\nSongSelectInactiveText: 170,170,170\r\n\r\n` +
-    `[Fonts]\r\nHitCirclePrefix: default\r\nHitCircleOverlap: 2\r\nScorePrefix: score\r\nScoreOverlap: 6\r\nComboPrefix: score\r\nComboOverlap: 6\r\n\r\n` +
+    `[Fonts]\r\nHitCirclePrefix: default\r\nHitCircleOverlap: 2\r\nScorePrefix: score\r\nScoreOverlap: 0\r\nComboPrefix: score\r\nComboOverlap: 0\r\n\r\n` +
     maniaIni()
   )
 }
